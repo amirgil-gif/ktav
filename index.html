@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>כתב יד – איסוף דוגמאות</title>
+<link rel="icon" href="data:,">
+<style>
+  :root{ --bg:#f4f2ee; --card:#fff; --ink:#1d1d1f; --muted:#6b6b70; --line:#e2dfd8; --accent:#2f5d8a; --ok:#2e7d4f; --bad:#b3261e; }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Hebrew",Arial,sans-serif}
+  body{display:flex;flex-direction:column;overscroll-behavior:none}
+  header{display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--card);border-bottom:1px solid var(--line)}
+  header h1{font-size:17px;margin:0 0 0 auto;font-weight:600}
+  .tabs{display:flex;gap:4px}
+  .tab{border:1px solid var(--line);background:transparent;padding:7px 14px;border-radius:8px;font-size:15px;cursor:pointer;color:var(--ink)}
+  .tab.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+  main{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column}
+  .view{display:none} .view.on{display:flex;flex-direction:column;flex:1}
+  button{font:inherit}
+  .btn{border:1px solid var(--line);background:var(--card);padding:10px 18px;border-radius:10px;font-size:16px;cursor:pointer;color:var(--ink)}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  .btn.big{font-size:20px;padding:12px 34px}
+  .btn.danger{color:var(--bad);border-color:#e8c2bf}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px}
+  .muted{color:var(--muted);font-size:14px}
+  #progWrap{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+  #progBar{flex:1;height:10px;background:#e6e3dc;border-radius:6px;overflow:hidden}
+  #progFill{height:100%;width:0;background:var(--accent);transition:width .3s}
+  #progFill.done{background:var(--ok)}
+  #progText{font-size:14px;color:var(--muted);white-space:nowrap}
+  #doneBanner{display:none;background:#e8f5e9;border:1px solid #b9dfc2;color:#1e5b35;border-radius:12px;padding:12px;margin-bottom:10px;font-size:16px}
+  #prompt{font-size:32px;line-height:1.45;padding:14px 6px;word-break:break-word;min-height:70px}
+  #prompt.ltr{direction:ltr;text-align:left}
+  .spacer{flex:1}
+  #padBar{display:flex;gap:8px;align-items:center;margin:10px 0 8px}
+  #padBar .grow{flex:1}
+  #pad{display:block;width:100%;background:#fff;border:1px solid var(--line);border-radius:12px;touch-action:none;cursor:crosshair}
+  .stat{font-size:16px;margin:6px 0}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(56px,1fr));gap:6px;margin-top:10px}
+  .cell{border:1px solid var(--line);border-radius:9px;padding:5px 2px;text-align:center;background:var(--card)}
+  .cell b{display:block;font-size:22px;font-weight:500;line-height:1.2}
+  .cell span{font-size:12px}
+  .cell.c0{background:#fbe9e7} .cell.c1{background:#fff3e0} .cell.c2{background:#e8f5e9}
+  label.set{display:flex;align-items:center;gap:10px;margin:10px 0;font-size:15px}
+  input[type=number]{width:90px;font-size:15px;padding:6px;border:1px solid var(--line);border-radius:8px}
+  h2{font-size:16px;margin:4px 0 10px}
+  #toast{position:fixed;top:64px;left:50%;transform:translateX(-50%);background:#222;color:#fff;padding:9px 16px;border-radius:9px;font-size:15px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9}
+  #toast.on{opacity:.92}
+</style>
+</head>
+<body>
+<header>
+  <h1>כתב יד · איסוף דוגמאות</h1>
+  <nav class="tabs">
+    <button class="tab on" data-view="write">כתיבה</button>
+    <button class="tab" data-view="data">שמירה וייצוא</button>
+    <button class="tab" data-view="settings">הגדרות</button>
+  </nav>
+</header>
+
+<main>
+  <!-- WRITE -->
+  <section id="v-write" class="view on">
+    <div id="progWrap">
+      <div id="progBar"><div id="progFill"></div></div>
+      <div id="progText"></div>
+    </div>
+    <div id="doneBanner">יש מספיק דוגמאות 🎉 עבור ל"שמירה וייצוא", ייצא קובץ ושלח לי אותו. אפשר להמשיך לכתוב – עוד דוגמאות רק עוזרות.</div>
+
+    <div class="card">
+      <div class="muted">כתוב את המשפט בקצב הרגיל שלך, ואז "הבא":</div>
+      <div id="prompt"></div>
+    </div>
+
+    <div class="spacer"></div>
+
+    <div id="padBar">
+      <button class="btn" id="undo">בטל קו</button>
+      <button class="btn" id="clear">נקה</button>
+      <button class="btn" id="skip">משפט אחר</button>
+      <div class="grow"></div>
+      <button class="btn" id="undoLast" title="מוחק את המשפט האחרון שנשמר">מחק משפט קודם</button>
+      <button class="btn primary big" id="next">הבא ←</button>
+    </div>
+    <canvas id="pad"></canvas>
+  </section>
+
+  <!-- DATA -->
+  <section id="v-data" class="view">
+    <div class="card">
+      <h2>מה נאסף</h2>
+      <div class="stat" id="dataSummary"></div>
+      <div class="row" style="margin-top:10px">
+        <button class="btn primary big" id="shareBtn" style="display:none">שתף קובץ</button>
+        <button class="btn big" id="exportBtn">הורד לקובץ</button>
+      </div>
+      <div class="muted" style="margin-top:8px">"שתף קובץ" פותח את תפריט השיתוף (וואטסאפ, דרייב, מייל). "הורד" שומר בתיקיית ההורדות. את הקובץ שולחים לי בצ'אט.</div>
+    </div>
+    <div class="card">
+      <h2>כמה פעמים כתבת כל תו</h2>
+      <div class="muted">אדום: מעט מאוד · כתום: בדרך · ירוק: מספיק</div>
+      <div class="grid" id="charGrid"></div>
+    </div>
+    <div class="card">
+      <h2>גיבוי ושחזור</h2>
+      <div class="muted">הנתונים נשמרים רק בדפדפן הזה. ייבוא של קובץ שכבר קיים לא יוצר כפילויות.</div>
+      <div class="row" style="margin-top:8px">
+        <label class="btn" for="importFile">ייבוא מקובץ</label>
+        <input type="file" id="importFile" accept="application/json,.json,text/plain,.txt" style="display:none">
+        <button class="btn danger" id="wipeBtn">מחק הכל</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- SETTINGS -->
+  <section id="v-settings" class="view">
+    <div class="card">
+      <label class="set"><input type="checkbox" id="sPenOnly"> רק עט (מתעלם ממגע של כף היד והאצבע)</label>
+      <label class="set">גובה משטח הכתיבה (פיקסלים) <input type="number" id="sPadH" min="120" max="700" step="10"></label>
+      <div class="muted">אם העט לא מגיב: במקלדת סמסונג לכבות את "S Pen to text".</div>
+    </div>
+  </section>
+</main>
+<div id="toast"></div>
+
+<script>
+'use strict';
+/* ===== sentences: everyday, no identifying details; together they cover
+   all Hebrew letters incl. finals, digits, punctuation and Latin ===== */
+const PROMPTS = [
+  'המטופל הגיע בזמן ונראה רגוע יותר','דיברנו על החרדה לפני המבחן','הוא סיפר שהשבוע היה קשה בעבודה',
+  'בפגישה הבאה נמשיך עם תרגילי חשיפה','היא ציינה שיפור קל בשינה','תרגלנו נשימה איטית במשך עשר דקות',
+  'עלה זיכרון מהילדות שקשור לאבא','קבענו משימת בית: לרשום מחשבות','רמת המצוקה ירדה מ-8 ל-5',
+  'הפגישה ה-12 התקיימה ביום שלישי.','האם יש קשר בין העייפות למצב הרוח?','כן, הוא הסכים לנסות את זה.',
+  'צחקנו יחד על הסיטואציה בסוף','ההורים מגיעים לשיחה בחודש הבא','פחד מטיסות, מעליות ומקומות סגורים',
+  'נבנה מדרג חשיפה עם 10 שלבים','ציון ההתחלה היה 25 ועכשיו 14','חשוב לחזק את ההצלחות הקטנות',
+  'שאלתי: מה הכי מפחיד אותך?','הדגשתי שאין צורך בטקסים','גם בבית הספר המצב השתפר',
+  'ענף, קוף, נוף, סוף, כף','ארץ, קיץ, עץ, מיץ, חוץ','דרך, לך, איתך, בתוך, מלך',
+  'שלום, יום, מקום, חלום, עם','בן, גן, כאן, שען, מן','זמן, טעים, עז, גזר, זוג',
+  'צריך לשתות מים ולאכול בזמן','תאריך: 03/12 בשעה 14:30','סה"כ 3 פגישות עד עכשיו',
+  'לפי הדיווח (של האם) הכול בסדר!','פגישה מס\' 7 - סיכום קצר','ט, ז, ג, ץ, ף, ך, ן, ם',
+  'יש לו טיק בעין ופחד מזיהום','הוא שאל אם זה נורמלי','נקבע מועד לשבוע הבא',
+  'היום דיברנו על מחשבות טורדניות','הוא מתאר פחד מלכלוך וחיידקים','שוטפת ידיים יותר מעשרים פעם ביום',
+  'נתתי לו דף מעקב למילוי בבית','נקבע שנעבוד על הימנעות חברתית','היה קשה לו להישאר עם אי הנוחות',
+  'דירג את החרדה 7 מתוך 10','שבוע טוב יותר, פחות התקפים','מרגיש עייף ומתוח בבוקר',
+  'ישן רק חמש שעות בלילה','אוכל פחות מהרגיל בזמן האחרון','הוא בכיתה ט\' בתיכון',
+  'בגיל 14 התחילו הסימפטומים','חזרנו על תרגיל הכתיבה מהשבוע שעבר','הציע בעצמו לנסות צעד נוסף',
+  'ביקשתי ממנו לא לבדוק את הדלת','הבדיקות לקחו פחות זמן השבוע','עלתה שאלה לגבי הצבא',
+  'זה מזכיר לו את סבא','זוגיות, עבודה, חברים ומשפחה','הוא אוהב כדורגל ומוזיקה',
+  'התקשרה אמו לתאם פגישה','ביטול פגישה: 24 שעות מראש','נפגשנו ב-16:00 ביום רביעי',
+  'גזרנו מטרות ברורות לטיפול','זהירות! לא לחזק את ההימנעות','מה עוזר לך להירגע?',
+  'למה זה חשוב לך עכשיו?','אז מה בעצם קרה שם?','צריך עזרה בשיעורי הבית',
+  'הקשר עם האח הגדול טוב','צעד קטן, אבל משמעותי','צבע, ציור ויצירה מרגיעים אותו',
+  'קפץ, רץ, נח ושוב קפץ','חץ, לחץ, פרץ, נמרץ, קמץ','כף, חוף, אוף, דף, עוף',
+  'ערך, ברך, ארוך, הפוך, חיוך','אז, זז, עוז, רמז, תפוז','טוב, טעם, טבע, מטבח, שטח',
+  'גג, חג, דג, זוג, מגע','תודה, תנועה, תחושה, מתח','קשב, קושי, קשר, מקרה',
+  '(ראה סיכום קודם)','פגישה 3/12: ללא שינוי.','שעה: 09:30 - 10:15',
+  'ציון: 18/40','שיפור של 35% בחודש','ב"ה, ת"א, ד"ש, ע"י',
+  'א. ב. ג. ד.','1) חשיפה 2) מניעת תגובה','ממוצע שבועי: 7.5',
+  'יש התקדמות!','לא היה מוכן לדבר על זה היום.','שתק רוב הפגישה.',
+  'התרגשה מאוד, ובכתה בסוף.','עבר מבחן נהיגה בהצלחה','הזמין חבר הביתה לראשונה',
+  'יצאו לטיול משפחתי בצפון','פחד מכלבים ומרעשים חזקים','מסרב ללכת לבית הספר',
+  'קשיי ריכוז בכיתה','מטרה לשבוע: 3 חשיפות ביום','כתב יומן כל ערב',
+  'הגיע מאוחר ב-10 דקות','הפגישה הבאה בעוד שבועיים','זעם, זרם, זריז, זכר, זית',
+  'טלפון, טיפול, טקס, טעות, חטא','גבול, גוף, גשם, דאגה, הגה','פיצוץ, קיבוץ, מרוץ, רצוץ',
+  'עייף, חוטף, מצוף, שוטף, רצוף','מחכה לו, הולך לך, בשבילך','6, 7, 8, 9, 0 ו-1, 2, 3, 4, 5',
+  '2026, 1987, 360, 48, 75','ok, CBT, ERP','the quick brown fox jumps over the lazy dog',
+  'Exposure and Response Prevention','OCD, GAD, PTSD, ADHD','Sphinx of black quartz, judge my vow',
+  'Zoom, WhatsApp, Gmail, PDF','jump, fix, very, quiz, wax','yes / no / maybe'
+];
+
+/* ===== targets: how many times each char should be written ===== */
+const HEB = 'אבגדהוזחטיכךלמםנןסעפףצץקרשת'.split('');
+const DIG = '0123456789'.split('');
+const PUN = '.,?!:-"\'()/'.split('');
+const LAT = 'abcdefghijklmnopqrstuvwxyz'.split('');
+const TARGET = {}; HEB.forEach(c=>TARGET[c]=20); DIG.forEach(c=>TARGET[c]=12); PUN.forEach(c=>TARGET[c]=10);
+TARGET['('] = TARGET[')'] = TARGET['/'] = 6; LAT.forEach(c=>TARGET[c]=5);
+const TARGET_SUM = Object.values(TARGET).reduce((a,b)=>a+b,0);
+function charsOf(t){ return [...t].filter(c=>!/\s/.test(c)); }
+
+/* ===== settings ===== */
+const DEF = {penOnly:true, padH:300};
+let S = Object.assign({}, DEF);
+try{ Object.assign(S, JSON.parse(localStorage.getItem('ktav.settings')||'{}')); }catch(e){}
+function saveSettings(){ try{ localStorage.setItem('ktav.settings', JSON.stringify(S)); }catch(e){} }
+
+/* ===== IndexedDB (same db as the earlier version, so old lines are kept) ===== */
+let db;
+function openDB(){
+  return new Promise((res,rej)=>{
+    const r = indexedDB.open('ktav', 1);
+    r.onupgradeneeded = ()=>{ const d=r.result;
+      if(!d.objectStoreNames.contains('lines')) d.createObjectStore('lines',{keyPath:'id'});
+      if(!d.objectStoreNames.contains('samples')){ const s=d.createObjectStore('samples',{keyPath:'id'}); s.createIndex('char','char'); s.createIndex('lineId','lineId'); } };
+    r.onsuccess=()=>{db=r.result;res(db)}; r.onerror=()=>rej(r.error);
+  });
+}
+function reqP(r){return new Promise((res,rej)=>{r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
+function tx(stores,mode,fn){
+  return new Promise((res,rej)=>{ const t=db.transaction(stores,mode); let out;
+    Promise.resolve(fn(t)).then(v=>out=v); t.oncomplete=()=>res(out); t.onerror=()=>rej(t.error); t.onabort=()=>rej(t.error); });
+}
+const getLines = ()=>tx(['lines'],'readonly',t=>reqP(t.objectStore('lines').getAll()));
+function uid(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,8); }
+
+/* ===== counts & progress (from saved sentences) ===== */
+let counts={}, nLines=0, lastLineId=null;
+async function refresh(){
+  const lines = await getLines();
+  counts={}; nLines=lines.length;
+  lines.sort((a,b)=>a.created-b.created);
+  lastLineId = lines.length ? lines[lines.length-1].id : null;
+  for(const l of lines) for(const c of charsOf(l.text)) counts[c]=(counts[c]||0)+1;
+  updateProgress();
+  return lines;
+}
+function progress(){
+  let got=0; for(const c in TARGET) got+=Math.min(counts[c]||0, TARGET[c]);
+  return got/TARGET_SUM;
+}
+function updateProgress(){
+  const f=progress(), pct=Math.floor(f*100);
+  const fill=document.getElementById('progFill');
+  fill.style.width=pct+'%'; fill.classList.toggle('done', f>=1);
+  document.getElementById('progText').textContent=`${nLines} משפטים · ${pct}%`;
+  document.getElementById('doneBanner').style.display = f>=1 ? 'block':'none';
+  document.getElementById('undoLast').disabled = !lastLineId;
+}
+
+/* ===== prompt choice: prefer sentences with chars still needed ===== */
+const recent=[]; let currentPrompt='';
+function pickPrompt(){
+  const scored = PROMPTS.filter(p=>!recent.includes(p)).map(p=>{
+    let need=0; for(const c of charsOf(p)){ const t=TARGET[c]; if(t) need+=Math.max(0,t-(counts[c]||0))/t; }
+    return {p, s: need + Math.random()*0.6};
+  }).sort((a,b)=>b.s-a.s);
+  currentPrompt = scored[0].p;
+  recent.push(currentPrompt); if(recent.length>15) recent.shift();
+  const el=document.getElementById('prompt');
+  el.textContent=currentPrompt;
+  el.classList.toggle('ltr', /^[\x00-\x7F]+$/.test(currentPrompt));
+}
+
+/* ===== toast / tabs ===== */
+let toastT;
+function toast(m){ const t=document.getElementById('toast'); t.textContent=m; t.classList.add('on'); clearTimeout(toastT); toastT=setTimeout(()=>t.classList.remove('on'),1600); }
+document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===b));
+  document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on',v.id==='v-'+b.dataset.view));
+  if(b.dataset.view==='data') renderData();
+  if(b.dataset.view==='write') sizePad();
+});
+
+/* ===== pad ===== */
+const pad=document.getElementById('pad'), pctx=pad.getContext('2d');
+let strokes=[], cur=null, activePointer=null;
+function sizePad(){
+  const dpr=window.devicePixelRatio||1, w=pad.clientWidth||pad.parentElement.clientWidth;
+  pad.style.height=S.padH+'px'; pad.width=Math.round(w*dpr); pad.height=Math.round(S.padH*dpr);
+  pctx.setTransform(dpr,0,0,dpr,0,0); redraw();
+}
+function drawStroke(ctx,s){
+  if(!s.length) return;
+  ctx.beginPath(); ctx.moveTo(s[0].x,s[0].y);
+  if(s.length===1) ctx.lineTo(s[0].x+0.1,s[0].y);
+  for(let i=1;i<s.length;i++) ctx.lineTo(s[i].x,s[i].y);
+  ctx.stroke();
+}
+function redraw(){
+  const dpr=window.devicePixelRatio||1, w=pad.width/dpr, h=pad.height/dpr;
+  pctx.clearRect(0,0,w,h);
+  pctx.strokeStyle='#eee'; pctx.lineWidth=1; pctx.beginPath(); pctx.moveTo(10,h*0.68); pctx.lineTo(w-10,h*0.68); pctx.stroke();
+  pctx.strokeStyle='#111'; pctx.lineWidth=2.6; pctx.lineCap='round'; pctx.lineJoin='round';
+  for(const s of strokes) drawStroke(pctx,s);
+  if(cur) drawStroke(pctx,cur);
+}
+function ptOf(e){ const r=pad.getBoundingClientRect();
+  return {x:+(e.clientX-r.left).toFixed(2), y:+(e.clientY-r.top).toFixed(2), t:Math.round(e.timeStamp), p:+(e.pressure||0.5).toFixed(3)}; }
+pad.addEventListener('pointerdown',e=>{
+  if(S.penOnly && e.pointerType!=='pen') return;
+  e.preventDefault(); activePointer=e.pointerId;
+  try{ pad.setPointerCapture(e.pointerId); }catch(_){}
+  cur=[ptOf(e)];
+});
+pad.addEventListener('pointermove',e=>{
+  if(cur===null||e.pointerId!==activePointer) return;
+  const evs=e.getCoalescedEvents?e.getCoalescedEvents():[];
+  for(const ev of (evs.length?evs:[e])) cur.push(ptOf(ev));
+  redraw();
+});
+function endStroke(e){
+  if(cur===null||e.pointerId!==activePointer) return;
+  cur.push(ptOf(e)); strokes.push(cur); cur=null; activePointer=null; redraw();
+}
+pad.addEventListener('pointerup',endStroke);
+pad.addEventListener('pointercancel',endStroke);
+pad.addEventListener('contextmenu',e=>e.preventDefault());
+
+document.getElementById('undo').onclick=()=>{ strokes.pop(); redraw(); };
+document.getElementById('clear').onclick=()=>{ strokes=[]; redraw(); };
+document.getElementById('skip').onclick=()=>{ strokes=[]; redraw(); pickPrompt(); };
+
+/* ===== Next: save the sentence as written, show a new one ===== */
+let saving=false;
+async function next(){
+  if(saving) return;
+  if(!strokes.length){ toast('עוד לא נכתב כלום'); return; }
+  saving=true;
+  const line={ id:uid(), created:Date.now(), text:currentPrompt, strokes,
+    meta:{padW:pad.clientWidth, padH:S.padH, dpr:window.devicePixelRatio||1, ua:navigator.userAgent} };
+  try{
+    await tx(['lines'],'readwrite',t=>{ t.objectStore('lines').put(line); });
+    strokes=[]; redraw();
+    await refresh(); pickPrompt();
+    toast('נשמר ✓');
+  }catch(err){ toast('שגיאה בשמירה: '+err); }
+  saving=false;
+}
+document.getElementById('next').onclick=next;
+
+let undoArmed=0;
+document.getElementById('undoLast').onclick=async()=>{
+  if(!lastLineId) return;
+  const b=document.getElementById('undoLast');
+  if(Date.now()-undoArmed>3000){ undoArmed=Date.now(); b.textContent='לחץ שוב למחיקה'; setTimeout(()=>b.textContent='מחק משפט קודם',3000); return; }
+  undoArmed=0; b.textContent='מחק משפט קודם';
+  await tx(['lines'],'readwrite',t=>{ t.objectStore('lines').delete(lastLineId); });
+  await refresh(); toast('המשפט הקודם נמחק');
+};
+
+/* ===== data view ===== */
+async function renderData(){
+  const lines=await refresh();
+  const strokesN=lines.reduce((a,l)=>a+l.strokes.length,0);
+  document.getElementById('dataSummary').textContent=`${lines.length} משפטים · ${strokesN} קווים · התקדמות ${Math.floor(progress()*100)}%`;
+  const g=document.getElementById('charGrid'); g.innerHTML='';
+  for(const c of Object.keys(TARGET)){
+    const n=counts[c]||0, t=TARGET[c];
+    const d=document.createElement('div');
+    d.className='cell '+(n>=t?'c2':n>=t/3?'c1':'c0');
+    const b=document.createElement('b'); b.textContent=c;
+    const s=document.createElement('span'); s.textContent=`${n}/${t}`;
+    d.append(b,s); g.appendChild(d);
+  }
+}
+async function buildExport(){
+  const lines=await getLines();
+  if(!lines.length) return null;
+  const data={app:'ktav', version:2, exported:new Date().toISOString(), lines};
+  const d=new Date(); const stamp=d.toISOString().slice(0,10)+'-'+String(d.getHours()).padStart(2,'0')+String(d.getMinutes()).padStart(2,'0');
+  return {n:lines.length, stamp, json:JSON.stringify(data)};
+}
+document.getElementById('exportBtn').onclick=async()=>{
+  const x=await buildExport(); if(!x){ toast('אין עדיין מה לייצא'); return; }
+  const blob=new Blob([x.json],{type:'application/json'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=`ktav-${x.stamp}.json`;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),3000);
+  toast(`הורדו ${x.n} משפטים`);
+};
+// Android share sheet (Web Share with files). Chrome only allows some file types to be shared
+// (JSON is not one of them), so the same content is shared as a .txt file.
+function shareFile(json,stamp){ return new File([json], `ktav-${stamp}.txt`, {type:'text/plain'}); }
+function canShareFiles(){
+  try{ return !!(navigator.share && navigator.canShare && navigator.canShare({files:[shareFile('x','t')]})); }
+  catch(e){ return false; }
+}
+document.getElementById('shareBtn').onclick=async()=>{
+  const x=await buildExport(); if(!x){ toast('אין עדיין מה לייצא'); return; }
+  const file=shareFile(x.json, x.stamp);
+  try{ await navigator.share({files:[file], title:file.name}); toast(`שותפו ${x.n} משפטים`); }
+  catch(e){ if(e && e.name!=='AbortError') toast('השיתוף נכשל – נסה "הורד לקובץ"'); }
+};
+document.getElementById('shareBtn').style.display = canShareFiles() ? '' : 'none';
+async function importData(data){
+  if(!data||data.app!=='ktav'||!Array.isArray(data.lines)) throw new Error('קובץ לא מתאים');
+  const lines=data.lines.filter(l=>l&&l.id&&typeof l.text==='string'&&Array.isArray(l.strokes));
+  await tx(['lines'],'readwrite',t=>{ for(const l of lines) t.objectStore('lines').put(l); });
+  return lines.length;
+}
+document.getElementById('importFile').onchange=async e=>{
+  const f=e.target.files[0]; if(!f) return;
+  try{ const n=await importData(JSON.parse(await f.text())); await renderData(); toast(`יובאו ${n} משפטים`); }
+  catch(err){ toast('שגיאה בייבוא: '+err.message); }
+  e.target.value='';
+};
+let wipeArmed=0;
+document.getElementById('wipeBtn').onclick=async()=>{
+  const b=document.getElementById('wipeBtn');
+  if(Date.now()-wipeArmed>3000){ wipeArmed=Date.now(); b.textContent='לחץ שוב לאישור'; setTimeout(()=>b.textContent='מחק הכל',3000); return; }
+  await tx(['lines','samples'],'readwrite',t=>{ t.objectStore('lines').clear(); t.objectStore('samples').clear(); });
+  wipeArmed=0; b.textContent='מחק הכל'; await renderData(); toast('הכל נמחק');
+};
+
+/* ===== settings ===== */
+(function(){
+  const pen=document.getElementById('sPenOnly'), ph=document.getElementById('sPadH');
+  pen.checked=S.penOnly; ph.value=S.padH;
+  pen.onchange=()=>{S.penOnly=pen.checked;saveSettings()};
+  ph.onchange=()=>{S.padH=Math.min(700,Math.max(120,+ph.value||300));ph.value=S.padH;saveSettings();sizePad()};
+})();
+
+/* ===== init ===== */
+window.addEventListener('resize',sizePad);
+(async function init(){
+  try{ await openDB(); if(navigator.storage&&navigator.storage.persist) navigator.storage.persist().catch(()=>{}); }
+  catch(e){ toast('אין גישה לאחסון בדפדפן: '+e); }
+  await refresh(); pickPrompt(); sizePad();
+})();
+
+// for automated tests only
+window.__ktav={getLines, importData, progress, get strokes(){return strokes}, get prompt(){return currentPrompt},
+  simulate(n){ // count sentences needed to reach 100% if every prompt were written as shown
+    const saved=counts; counts={}; let k=0;
+    while(progress()<1 && k<1000){ pickPrompt(); for(const c of charsOf(currentPrompt)) counts[c]=(counts[c]||0)+1; k++; }
+    const pr=progress(); counts=saved; updateProgress(); return {sentences:k, progress:pr}; }};
+</script>
+</body>
+</html>
