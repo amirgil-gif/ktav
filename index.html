@@ -245,7 +245,7 @@ pad.addEventListener('pointerdown',e=>{
   if(S.penOnly && e.pointerType!=='pen') return;
   e.preventDefault(); activePointer=e.pointerId;
   try{ pad.setPointerCapture(e.pointerId); }catch(_){}
-  cur=[ptOf(e)];
+  cur=[ptOf(e)]; cur.input=e.pointerType;
 });
 pad.addEventListener('pointermove',e=>{
   if(cur===null||e.pointerId!==activePointer) return;
@@ -271,7 +271,9 @@ async function next(){
   if(saving) return;
   if(!strokes.length){ toast('עוד לא נכתב כלום'); return; }
   saving=true;
-  const line={ id:uid(), created:Date.now(), text:currentPrompt, strokes,
+  const kinds=[...new Set(strokes.map(s=>s.input||'pen'))];
+  const input = kinds.length===1 ? kinds[0] : 'mixed';
+  const line={ id:uid(), created:Date.now(), text:currentPrompt, input, strokes,
     meta:{padW:pad.clientWidth, padH:S.padH, dpr:window.devicePixelRatio||1, ua:navigator.userAgent} };
   try{
     await tx(['lines'],'readwrite',t=>{ t.objectStore('lines').put(line); });
