@@ -1,0 +1,6 @@
+keyboard/.gradle/
+keyboard/build/
+keyboard/app/build/
+keyboard/local.properties
+*.iml
+.idea/

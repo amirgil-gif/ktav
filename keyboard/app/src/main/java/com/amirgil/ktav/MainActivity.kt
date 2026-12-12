@@ -1,0 +1,74 @@
+package com.amirgil.ktav
+
+import android.content.Intent
+import android.os.Bundle
+import android.provider.Settings
+import android.view.View
+import android.view.inputmethod.InputMethodManager
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+
+/** Setup screen: enable the keyboard, download the Hebrew model, open the lab. */
+class MainActivity : AppCompatActivity() {
+    private lateinit var modelStatus: TextView
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val pad = (16 * resources.displayMetrics.density).toInt()
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, pad)
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        fun text(s: String, size: Float = 16f) = TextView(this).apply {
+            this.text = s; textSize = size; setPadding(0, pad / 2, 0, pad / 2)
+        }.also { col.addView(it) }
+        fun button(s: String, onClick: () -> Unit) = Button(this).apply {
+            this.text = s; setOnClickListener { onClick() }
+        }.also { col.addView(it) }
+
+        val version = packageManager.getPackageInfo(packageName, 0).versionName
+        text("כתב – מקלדת כתב יד", 22f)
+        text("גרסה $version", 13f)
+        text("1. מפעילים את המקלדת בהגדרות ומאשרים את האזהרה (אנדרואיד מציג אותה לכל מקלדת).")
+        button("פתח הגדרות מקלדות") { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }
+        text("2. בוחרים את \"כתב\" כמקלדת הפעילה.")
+        button("בחר מקלדת") {
+            (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()
+        }
+        text("3. מורידים פעם אחת את מודל העברית של גוגל (בערך 20MB). אחרי זה הזיהוי עובד בלי אינטרנט, והכתב לא נשלח לשום מקום.")
+        modelStatus = text("בודק מודל…")
+        button("הורד מודל עברית") { downloadModel() }
+        text("מעבדה: מריצה את המשפטים שכתבת בדף האיסוף דרך המנוע, ומודדת דיוק.")
+        button("פתח מעבדה") { startActivity(Intent(this, LabActivity::class.java)) }
+
+        setContentView(ScrollView(this).apply { addView(col) })
+        refreshModel()
+    }
+
+    private fun refreshModel() {
+        lifecycleScope.launch {
+            modelStatus.text = try {
+                if (InkEngine.isDownloaded()) "מודל עברית: מותקן ✓" else "מודל עברית: עוד לא הורד"
+            } catch (e: Exception) {
+                "שגיאה בבדיקת המודל: ${e.message}"
+            }
+        }
+    }
+
+    private fun downloadModel() {
+        modelStatus.text = "מוריד…"
+        lifecycleScope.launch {
+            modelStatus.text = try {
+                InkEngine.ensure(); "מודל עברית: מותקן ✓"
+            } catch (e: Exception) {
+                "ההורדה נכשלה: ${e.message}"
+            }
+        }
+    }
+}
