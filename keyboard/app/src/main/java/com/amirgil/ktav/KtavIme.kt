@@ -1,19 +1,27 @@
 package com.amirgil.ktav
 
+import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
 import android.os.Build
+import android.os.SystemClock
+import android.text.InputType
+import android.text.TextUtils
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
-import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -21,108 +29,236 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
- * The keyboard: a suggestion strip, a row of keys and a writing pad.
- * Writing pauses -> ML Kit recognises -> the top candidate is inserted;
- * tapping another suggestion replaces the inserted word(s).
+ * The keyboard, laid out like the Samsung keyboard:
+ *  - top bar: ⚙ settings, 🎤 voice typing, and in the middle either word suggestions or a "הדבק" chip
+ *  - body: handwriting pad (default) or a typing keyboard (Hebrew / English / symbols)
  */
 class KtavIme : InputMethodService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private lateinit var pad: PadView
-    private val sugg = mutableListOf<TextView>()
-    private var lastInserted: String? = null      // what the last recognition put into the text field
+    private lateinit var prefs: Prefs
+    private lateinit var kf: KeyFactory
+
+    private lateinit var root: LinearLayout
+    private lateinit var middle: FrameLayout          // suggestions or paste chip
+    private lateinit var body: FrameLayout
+    private var pad: PadView? = null
+
+    private var mode = "hw"                            // hw | he | en | sym
+    private var shift = false
+    private var capsLock = false
+    private var lastShiftTap = 0L
+    private val shiftable = mutableListOf<Pair<KeyView, String>>()   // keys whose label changes with shift
+    private var shiftKey: KeyView? = null
+
+    private var lastInserted: String? = null           // text the last recognition inserted
     private var lastCands: List<Cand> = emptyList()
+
+    private val clipListener = ClipboardManager.OnPrimaryClipChangedListener { refreshTopBar() }
 
     override fun onCreate() {
         super.onCreate()
+        prefs = Prefs(this)
+        kf = KeyFactory(this, prefs)
         scope.launch { try { InkEngine.ensure() } catch (_: Exception) { } }
+        (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).addPrimaryClipChangedListener(clipListener)
     }
 
-    override fun onDestroy() { scope.cancel(); super.onDestroy() }
+    override fun onDestroy() {
+        (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).removePrimaryClipChangedListener(clipListener)
+        scope.cancel(); super.onDestroy()
+    }
 
-    private fun dp(v: Float) = (v * resources.displayMetrics.density).toInt()
+    /** never take over the whole screen in landscape */
+    override fun onEvaluateFullscreenMode(): Boolean = false
 
     override fun onCreateInputView(): View {
-        val root = LinearLayout(this).apply {
+        root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(236, 236, 238))
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(dp(6f), dp(4f), dp(6f), dp(6f))
+            setBackgroundColor(KeyColors.BG)
+            setPadding(kf.px(4f), 0, kf.px(4f), kf.px(4f))
         }
-
-        // suggestion strip
-        val strip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        sugg.clear()
-        repeat(3) { i ->
-            val tv = TextView(this).apply {
-                textSize = 19f; gravity = Gravity.CENTER; setPadding(dp(4f), dp(6f), dp(4f), dp(6f))
-                setTextColor(Color.rgb(30, 30, 30))
-                if (i == 0) typeface = Typeface.DEFAULT_BOLD
-                setOnClickListener { pickSuggestion(i) }
-            }
-            sugg.add(tv)
-            strip.addView(tv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        }
-        root.addView(strip)
-
-        // keys
-        val keys = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        fun key(label: String, weight: Float, onClick: () -> Unit, onLong: (() -> Unit)? = null) {
-            val b = Button(this).apply {
-                text = label; textSize = 18f; isAllCaps = false
-                setOnClickListener { onClick() }
-                if (onLong != null) setOnLongClickListener { onLong(); true }
-            }
-            keys.addView(b, LinearLayout.LayoutParams(0, dp(48f), weight))
-        }
-        key("🌐", 1f, { switchKeyboard() }, { picker() })
-        key(",", 1f, { insertPunct(",") })
-        key(".", 1f, { insertPunct(".") })
-        key("רווח", 3f, { commit(" ") })
-        key("⏎", 1.3f, { enter() })
-        key("⌫", 1.3f, { backspace() })
-        root.addView(keys)
-
-        // writing pad
-        pad = PadView(this) { strokes -> recognize(strokes) }
-        pad.setBackgroundColor(Color.WHITE)
-        root.addView(pad, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(230f)).apply { topMargin = dp(4f) })
-
-        showStatus(if (InkEngine.ready) "" else "מכין את מודל העברית…")
+        root.addView(buildTopBar())
+        body = FrameLayout(this)
+        root.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        mode = prefs.mode
+        showMode(mode)
         return root
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         lastInserted = null; lastCands = emptyList()
-        if (::pad.isInitialized) pad.clear()
-        showSuggestions()
+        pad?.clear()
+        val cls = (info?.inputType ?: 0) and InputType.TYPE_MASK_CLASS
+        if (::body.isInitialized) {
+            if (cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE) showMode("sym", remember = false)
+            else if (mode != prefs.mode) showMode(prefs.mode)
+        }
+        refreshTopBar()
     }
 
-    private fun showStatus(msg: String) {
-        if (sugg.isEmpty()) return
-        sugg[0].text = msg; sugg[1].text = ""; sugg[2].text = ""
+    // ------------------------------------------------------------------ top bar
+
+    private fun buildTopBar(): View {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        fun icon(s: String, onTap: () -> Unit) = TextView(this).apply {
+            text = s; setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f); gravity = Gravity.CENTER
+            setTextColor(KeyColors.TEXT)
+            setOnClickListener { kf.haptic(it); onTap() }
+        }.also { bar.addView(it, LinearLayout.LayoutParams(kf.px(52f), ViewGroup.LayoutParams.MATCH_PARENT)) }
+        icon("⚙") { openSettings() }
+        icon("🎤") { voiceTyping() }
+        middle = FrameLayout(this)
+        bar.addView(middle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+        bar.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, kf.px(50f))
+        return bar
     }
 
-    private fun showSuggestions() {
-        for (i in 0 until 3) sugg.getOrNull(i)?.text = lastCands.getOrNull(i)?.text ?: ""
+    /** middle of the top bar: suggestions if we have them, else a paste chip for a recent copy */
+    private fun refreshTopBar() {
+        if (!::middle.isInitialized) return
+        middle.removeAllViews()
+        if (lastCands.isNotEmpty()) { middle.addView(suggestionsView()); return }
+        clipChip()?.let { middle.addView(it, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, kf.px(38f), Gravity.CENTER)) }
+    }
+
+    private fun suggestionsView(): View {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
+        for (i in 0 until minOf(3, lastCands.size)) {
+            val tv = TextView(this).apply {
+                text = lastCands[i].text
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f); gravity = Gravity.CENTER
+                setTextColor(KeyColors.TEXT); maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                if (i == 0) typeface = Typeface.DEFAULT_BOLD
+                setOnClickListener { kf.haptic(it); pickSuggestion(i) }
+            }
+            row.addView(tv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+            if (i < minOf(3, lastCands.size) - 1) row.addView(View(this).apply { setBackgroundColor(Color.rgb(200, 200, 205)) },
+                LinearLayout.LayoutParams(kf.px(1f), kf.px(24f)).apply { gravity = Gravity.CENTER_VERTICAL })
+        }
+        return row
+    }
+
+    /** the most recent clipboard text, if copied in the last 30 minutes and not dismissed */
+    private fun clipChip(): View? {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val clip = try { cm.primaryClip } catch (_: Exception) { null } ?: return null
+        if (clip.itemCount == 0) return null
+        val text = clip.getItemAt(0).coerceToText(this)?.toString()?.trim().orEmpty()
+        if (text.isEmpty()) return null
+        val stamp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) clip.description.timestamp else 0L
+        if (stamp != 0L && (stamp == prefs.dismissedClip || SystemClock.elapsedRealtime() - stamp > 30 * 60_000L)) return null
+        val chip = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(kf.px(14f), 0, kf.px(6f), 0)
+            background = GradientDrawable().apply { cornerRadius = kf.px(19f).toFloat(); setColor(Color.WHITE) }
+        }
+        chip.addView(TextView(this).apply {
+            val preview = text.replace('\n', ' ').let { if (it.length > 28) it.take(28) + "…" else it }
+            this.text = "הדבק: $preview"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f); setTextColor(KeyColors.TEXT); maxLines = 1
+            setOnClickListener { kf.haptic(it); commit(text) }
+        })
+        chip.addView(TextView(this).apply {
+            this.text = "  ✕"; setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f); setTextColor(KeyColors.HINT)
+            setPadding(kf.px(8f), 0, kf.px(8f), 0)
+            setOnClickListener { prefs.dismissedClip = stamp; refreshTopBar() }
+        })
+        return chip
+    }
+
+    private fun openSettings() {
+        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    /** switch to a voice-typing keyboard (e.g. Google voice typing) if one is enabled */
+    private fun voiceTyping() {
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        for (imi in imm.enabledInputMethodList) {
+            for (st in imm.getEnabledInputMethodSubtypeList(imi, true)) {
+                if (st.mode == "voice") {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) switchInputMethod(imi.id, st)
+                    else imm.showInputMethodPicker()
+                    return
+                }
+            }
+        }
+        Toast.makeText(this, "לא נמצאה הקלדה קולית פעילה", Toast.LENGTH_SHORT).show()
+    }
+
+    // ------------------------------------------------------------------ modes
+
+    private fun showMode(m: String, remember: Boolean = true) {
+        mode = m
+        if (remember) { prefs.mode = m; if (m == "he" || m == "en") prefs.letters = m }
+        body.removeAllViews(); shiftable.clear(); shiftKey = null; shift = false; capsLock = false
+        pad = null
+        body.addView(if (m == "hw") buildHandwriting() else buildTyping(m))
+    }
+
+    // ------------------------------------------------------------------ handwriting panel
+
+    private fun buildHandwriting(): View {
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val padH = if (prefs.padTall) 340f else 250f
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        val p = PadView(this) { strokes -> recognize(strokes) }.apply {
+            idleMs = prefs.idleMs
+            background = GradientDrawable().apply { cornerRadius = kf.px(10f).toFloat(); setColor(Color.rgb(246, 246, 248)) }
+        }
+        pad = p
+        top.addView(p, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { setMargins(kf.px(3f), kf.px(3f), kf.px(3f), kf.px(3f)) })
+        val side = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun sideKey(label: String, fn: Boolean, repeat: Boolean = false, onTap: () -> Unit) {
+            val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            kf.key(r, label, 1f, fn = fn, repeat = repeat, textSp = 24f, onTap = onTap)
+            side.addView(r, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        }
+        sideKey("⌫", true, repeat = true) { backspace() }
+        sideKey("?", false) { commit("?") }
+        sideKey(",", false) { commit(",") }
+        sideKey(".", false) { commit(".") }
+        top.addView(side, LinearLayout.LayoutParams(kf.px(96f), ViewGroup.LayoutParams.MATCH_PARENT))
+        col.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, kf.px(padH)))
+
+        val bottom = kf.row(58f)
+        kf.key(bottom, "⌨", 1.1f, fn = true, textSp = 24f) { showMode(prefs.letters) }
+        kf.key(bottom, "!#1", 1.1f, fn = true, textSp = 18f) { showMode("sym") }
+        kf.key(bottom, "🌐", 1.1f, fn = true, textSp = 20f, onLong = { picker() }) { switchKeyboard() }
+        kf.key(bottom, "עברית", 5f, textSp = 17f) { commit(" ") }
+        kf.key(bottom, if (prefs.padTall) "⤡" else "⤢", 1.1f, fn = true, textSp = 22f) {
+            prefs.padTall = !prefs.padTall; showMode("hw")
+        }
+        kf.key(bottom, "⏎", 1.1f, fn = true, textSp = 24f) { enter() }
+        col.addView(bottom)
+        return col
     }
 
     private fun recognize(strokes: List<List<P>>) {
         val ic = currentInputConnection ?: return
         val before = ic.getTextBeforeCursor(40, 0)?.toString() ?: ""
+        val p = pad ?: return
+        val w = p.width.toFloat(); val h = p.height.toFloat()
         scope.launch {
             try {
-                if (!InkEngine.ready) showStatus("מכין את מודל העברית…")
-                val cands = InkEngine.recognize(strokes, before, pad.width.toFloat(), pad.height.toFloat())
+                if (!InkEngine.ready) toast("מכין את מודל העברית…")
+                val cands = InkEngine.recognize(strokes, before, w, h)
                 val top = cands.firstOrNull()?.text ?: return@launch
                 val ic2 = currentInputConnection ?: return@launch
                 val prev = ic2.getTextBeforeCursor(1, 0)?.toString() ?: ""
                 val text = if (prev.isNotEmpty() && !prev.last().isWhitespace()) " $top" else top
                 ic2.commitText(text, 1)
                 lastInserted = text; lastCands = cands
-                showSuggestions()
+                refreshTopBar()
             } catch (e: Exception) {
-                showStatus("שגיאה: ${e.message}")
+                toast("שגיאה בזיהוי: ${e.message}")
             }
         }
     }
@@ -131,42 +267,159 @@ class KtavIme : InputMethodService() {
         val c = lastCands.getOrNull(i) ?: return
         val old = lastInserted ?: return
         val ic = currentInputConnection ?: return
-        // replace only if the text before the cursor is still what we inserted
         val before = ic.getTextBeforeCursor(old.length, 0)?.toString()
-        if (before != old) return
+        if (before != old) return   // the text changed since; do not touch it
         val text = (if (old.startsWith(" ")) " " else "") + c.text
-        ic.beginBatchEdit()
-        ic.deleteSurroundingText(old.length, 0)
-        ic.commitText(text, 1)
-        ic.endBatchEdit()
+        ic.beginBatchEdit(); ic.deleteSurroundingText(old.length, 0); ic.commitText(text, 1); ic.endBatchEdit()
         lastInserted = text
+        // move the chosen candidate to the front so the strip shows what is in the text
+        lastCands = listOf(c) + lastCands.filterIndexed { k, _ -> k != i }
+        refreshTopBar()
     }
+
+    // ------------------------------------------------------------------ typing keyboards
+
+    private val digits = listOf("1" to "!", "2" to "@", "3" to "#", "4" to "$", "5" to "%", "6" to "^", "7" to "&", "8" to "*", "9" to "(", "0" to ")")
+
+    private fun buildTyping(m: String): View {
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val h = 60f
+
+        // number row (same in all typing modes)
+        val r1 = kf.row(h)
+        for ((dgt, sym) in digits) {
+            val k = kf.key(r1, dgt, 1f, hint = sym, onLong = { typeChar(sym) }) { typeChar(if (shift && m != "sym") sym else dgt) }
+            shiftable.add(k to dgt)
+        }
+        kf.key(r1, "Del", 1.3f, fn = true, textSp = 17f, repeat = true) { sendKey(KeyEvent.KEYCODE_FORWARD_DEL) }
+        col.addView(r1)
+
+        when (m) {
+            "he" -> {
+                val r2 = kf.row(h); kf.spacer(r2, 0.5f)
+                kf.key(r2, "'", 1f, hint = "\"", onLong = { typeChar("\"") }) { typeChar("'") }
+                for (c in "קראטוןםפ") letterKey(r2, c.toString())
+                kf.key(r2, "⌫", 1.6f, fn = true, repeat = true, textSp = 24f) { backspace() }
+                col.addView(r2)
+                val r3 = kf.row(h); kf.spacer(r3, 0.25f)
+                for (c in "שדגכעיחלךף") letterKey(r3, c.toString())
+                kf.key(r3, "⏎", 1.6f, fn = true, textSp = 24f) { enter() }
+                col.addView(r3)
+                val r4 = kf.row(h)
+                shiftKey = kf.key(r4, "⇧", 1.5f, fn = true, textSp = 24f) { toggleShift() }
+                for (c in "זסבהנמצתץ") letterKey(r4, c.toString())
+                kf.key(r4, ",", 1f, hint = "!", onLong = { typeChar("!") }) { typeChar(if (shift) "!" else ",") }
+                kf.key(r4, ".", 1f, hint = "?", onLong = { typeChar("?") }) { typeChar(if (shift) "?" else ".") }
+                col.addView(r4)
+            }
+            "en" -> {
+                val r2 = kf.row(h); kf.spacer(r2, 0.5f)
+                for (c in "qwertyuiop") letterKey(r2, c.toString())
+                kf.key(r2, "⌫", 1.6f, fn = true, repeat = true, textSp = 24f) { backspace() }
+                col.addView(r2)
+                val r3 = kf.row(h); kf.spacer(r3, 0.8f)
+                for (c in "asdfghjkl") letterKey(r3, c.toString())
+                kf.key(r3, "'", 1f, hint = "\"", onLong = { typeChar("\"") }) { typeChar("'") }
+                kf.key(r3, "⏎", 1.6f, fn = true, textSp = 24f) { enter() }
+                col.addView(r3)
+                val r4 = kf.row(h)
+                shiftKey = kf.key(r4, "⇧", 1.5f, fn = true, textSp = 24f) { toggleShift() }
+                for (c in "zxcvbnm") letterKey(r4, c.toString())
+                kf.key(r4, ",", 1f, hint = "!", onLong = { typeChar("!") }) { typeChar(if (shift) "!" else ",") }
+                kf.key(r4, ".", 1f, hint = "?", onLong = { typeChar("?") }) { typeChar(if (shift) "?" else ".") }
+                kf.key(r4, "-", 1f, hint = "_", onLong = { typeChar("_") }) { typeChar("-") }
+                col.addView(r4)
+            }
+            else -> { // symbols
+                val r2 = kf.row(h); kf.spacer(r2, 0.5f)
+                for (c in listOf("+", "×", "÷", "=", "/", "_", "<", ">", "[", "]")) kf.key(r2, c, 1f) { typeChar(c) }
+                kf.key(r2, "⌫", 1.6f, fn = true, repeat = true, textSp = 24f) { backspace() }
+                col.addView(r2)
+                val r3 = kf.row(h); kf.spacer(r3, 0.25f)
+                for (c in listOf("!", "@", "#", "$", "%", "^", "&", "*", "(", ")")) kf.key(r3, c, 1f) { typeChar(c) }
+                kf.key(r3, "⏎", 1.6f, fn = true, textSp = 24f) { enter() }
+                col.addView(r3)
+                val r4 = kf.row(h)
+                for (c in listOf("₪", "€", "-", "'", "\"", ":", ";", ",", "?", ".", "…")) kf.key(r4, c, 1f) { typeChar(c) }
+                col.addView(r4)
+            }
+        }
+
+        // bottom row
+        val r5 = kf.row(h)
+        kf.key(r5, "✍", 1.1f, fn = true, textSp = 22f) { showMode("hw") }
+        if (m == "sym") kf.key(r5, if (prefs.letters == "en") "ABC" else "אבג", 1.1f, fn = true, textSp = 17f) { showMode(prefs.letters) }
+        else kf.key(r5, "!#1", 1.1f, fn = true, textSp = 18f) { showMode("sym") }
+        kf.key(r5, if (m == "en" || (m == "sym" && prefs.letters == "en")) "English" else "עברית", 5f, textSp = 17f) { commit(" ") }
+        kf.key(r5, "🌐", 1.1f, fn = true, textSp = 20f, onLong = { picker() }) {
+            if (m == "sym") switchKeyboard() else showMode(if (m == "he") "en" else "he")
+        }
+        kf.key(r5, "◀", 1.1f, fn = true, textSp = 18f, repeat = true) { sendKey(KeyEvent.KEYCODE_DPAD_LEFT) }
+        kf.key(r5, "▶", 1.1f, fn = true, textSp = 18f, repeat = true) { sendKey(KeyEvent.KEYCODE_DPAD_RIGHT) }
+        col.addView(r5)
+        return col
+    }
+
+    private fun letterKey(row: LinearLayout, c: String) {
+        val k = kf.key(row, c, 1f) { typeChar(if (shift && mode == "en") c.uppercase() else c) }
+        if (mode == "en") shiftable.add(k to c)
+    }
+
+    private fun toggleShift() {
+        val now = SystemClock.uptimeMillis()
+        if (shift && !capsLock && now - lastShiftTap < 350) capsLock = true      // double tap = caps lock
+        else { shift = !shift; capsLock = false }
+        lastShiftTap = now
+        updateShiftLabels()
+    }
+
+    private fun updateShiftLabels() {
+        shiftKey?.setLabel(if (capsLock) "⇪" else "⇧")
+        shiftKey?.main?.setTextColor(if (shift) KeyColors.ACCENT else KeyColors.TEXT)
+        for ((k, base) in shiftable) {
+            if (base.length == 1 && base[0].isLetter()) k.setLabel(if (shift) base.uppercase() else base)
+        }
+    }
+
+    private fun typeChar(s: String) {
+        commit(s)
+        if (shift && !capsLock) { shift = false; updateShiftLabels() }
+    }
+
+    // ------------------------------------------------------------------ editing actions
 
     private fun commit(s: String) {
         currentInputConnection?.commitText(s, 1)
-        lastInserted = null
+        clearSuggestions()
     }
 
-    private fun insertPunct(s: String) {
-        commit(s)
+    private fun clearSuggestions() {
+        if (lastCands.isNotEmpty() || lastInserted != null) { lastInserted = null; lastCands = emptyList(); refreshTopBar() }
     }
+
+    private fun sendKey(code: Int) { sendDownUpKeyEvents(code); clearSuggestions() }
 
     private fun backspace() {
-        if (::pad.isInitialized && !pad.isEmpty) { pad.undo(); return }
-        lastInserted = null; lastCands = emptyList(); showSuggestions()
-        sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+        val p = pad
+        if (p != null && !p.isEmpty) { p.undo(); return }
+        val ic = currentInputConnection
+        val sel = ic?.getSelectedText(0)
+        if (sel.isNullOrEmpty()) sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL) else ic?.commitText("", 1)
+        clearSuggestions()
     }
 
     private fun enter() {
         val info = currentInputEditorInfo
-        val action = (info?.imeOptions ?: 0) and EditorInfo.IME_MASK_ACTION
-        val noEnterAction = ((info?.imeOptions ?: 0) and EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0
-        if (!noEnterAction && action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED) {
+        val opts = info?.imeOptions ?: 0
+        val action = opts and EditorInfo.IME_MASK_ACTION
+        val noEnterAction = (opts and EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0
+        val multiLine = ((info?.inputType ?: 0) and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
+        if (!multiLine && !noEnterAction && action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED) {
             currentInputConnection?.performEditorAction(action)
         } else {
             sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
         }
-        lastInserted = null
+        clearSuggestions()
     }
 
     private fun switchKeyboard() {
@@ -177,4 +430,6 @@ class KtavIme : InputMethodService() {
     private fun picker() {
         (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()
     }
+
+    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
 }

@@ -34,6 +34,15 @@ class PadView(context: Context, private val onIdle: (List<List<P>>) -> Unit) : V
         strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
     }
     private val guide = Paint().apply { color = Color.rgb(225, 225, 225); strokeWidth = resources.displayMetrics.density }
+    private val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(160, 160, 166); textAlign = Paint.Align.CENTER
+        textSize = 20f * resources.displayMetrics.scaledDensity
+    }
+    private val hintPen = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(190, 190, 196); style = Paint.Style.STROKE
+        strokeWidth = 5f * resources.displayMetrics.density; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+    }
+    var hint = "כתוב כאן"
 
     val isEmpty get() = strokes.isEmpty() && cur == null
 
@@ -102,8 +111,19 @@ class PadView(context: Context, private val onIdle: (List<List<P>>) -> Unit) : V
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val y = height * 0.68f
-        canvas.drawLine(16f, y, width - 16f, y, guide)
+        if (strokes.isEmpty() && cur == null) {
+            // placeholder like the Samsung pad: a small scribble and "כתוב כאן"
+            val cx = width / 2f; val cy = height / 2f; val u = resources.displayMetrics.density
+            val p = Path().apply {
+                moveTo(cx - 40 * u, cy - 4 * u)
+                cubicTo(cx - 25 * u, cy - 30 * u, cx - 10 * u, cy - 34 * u, cx - 12 * u, cy - 10 * u)
+                cubicTo(cx - 6 * u, cy - 30 * u, cx + 14 * u, cy - 30 * u, cx + 10 * u, cy - 8 * u)
+                cubicTo(cx + 16 * u, cy - 24 * u, cx + 34 * u, cy - 22 * u, cx + 40 * u, cy - 6 * u)
+            }
+            canvas.drawPath(p, hintPen)
+            canvas.drawText(hint, cx, cy + 34 * u, hintPaint)
+            return
+        }
         for (s in strokes) drawStroke(canvas, s)
         cur?.let { drawStroke(canvas, it) }
     }

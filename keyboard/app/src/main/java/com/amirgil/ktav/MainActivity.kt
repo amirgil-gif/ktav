@@ -6,7 +6,10 @@ import android.provider.Settings
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
@@ -44,6 +47,21 @@ class MainActivity : AppCompatActivity() {
         text("3. מורידים פעם אחת את מודל העברית של גוגל (בערך 20MB). אחרי זה הזיהוי עובד בלי אינטרנט, והכתב לא נשלח לשום מקום.")
         modelStatus = text("בודק מודל…")
         button("הורד מודל עברית") { downloadModel() }
+        val prefs = Prefs(this)
+        text("הגדרות", 20f)
+        col.addView(CheckBox(this).apply {
+            text = "רטט קל בלחיצה על מקש"; textSize = 16f; isChecked = prefs.haptics
+            setOnCheckedChangeListener { _, v -> prefs.haptics = v }
+        })
+        text("כמה זמן לחכות אחרי שמפסיקים לכתוב, לפני שהכתב הופך לטקסט:")
+        val opts = listOf(600L to "קצר (0.6 שנ')", 900L to "רגיל (0.9 שנ')", 1300L to "ארוך (1.3 שנ')", 1800L to "ארוך מאוד (1.8 שנ')")
+        col.addView(RadioGroup(this).apply {
+            for ((ms, label) in opts) addView(RadioButton(this@MainActivity).apply {
+                text = label; textSize = 16f; id = View.generateViewId()
+                isChecked = prefs.idleMs == ms
+                setOnClickListener { prefs.idleMs = ms }
+            })
+        })
         text("מעבדה: מריצה את המשפטים שכתבת בדף האיסוף דרך המנוע, ומודדת דיוק.")
         button("פתח מעבדה") { startActivity(Intent(this, LabActivity::class.java)) }
 
