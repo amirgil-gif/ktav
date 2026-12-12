@@ -35,14 +35,15 @@ class KeyView(
     label: String,
     hint: String?,
     fn: Boolean,
-    textSp: Float
+    textSp: Float,
+    radiusDp: Float = 9f
 ) : FrameLayout(context) {
     val main = TextView(context)
     private val hintView: TextView?
 
     init {
         val d = resources.displayMetrics.density
-        val r = 9f * d
+        val r = radiusDp * d
         fun shape(c: Int) = GradientDrawable().apply { cornerRadius = r; setColor(c) }
         background = StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_pressed), shape(if (fn) KeyColors.FN_PRESSED else KeyColors.KEY_PRESSED))
@@ -98,9 +99,10 @@ class KeyFactory(private val context: Context, private val prefs: Prefs) {
      */
     fun key(
         row: LinearLayout, label: String, weight: Float, fn: Boolean = false, hint: String? = null,
-        textSp: Float = 22f, repeat: Boolean = false, onLong: (() -> Unit)? = null, onTap: () -> Unit
+        textSp: Float = 22f, repeat: Boolean = false, radiusDp: Float = 9f,
+        onLong: (() -> Unit)? = null, onTap: () -> Unit
     ): KeyView {
-        val k = KeyView(context, label, hint, fn, textSp)
+        val k = KeyView(context, label, hint, fn, textSp, radiusDp)
         val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, weight).apply {
             setMargins(gap, gap, gap, gap)
         }

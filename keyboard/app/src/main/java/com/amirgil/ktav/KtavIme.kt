@@ -106,7 +106,7 @@ class KtavIme : InputMethodService() {
             gravity = Gravity.CENTER_VERTICAL
         }
         fun icon(s: String, onTap: () -> Unit) = TextView(this).apply {
-            text = s; setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f); gravity = Gravity.CENTER
+            text = s; setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f); gravity = Gravity.CENTER
             setTextColor(KeyColors.TEXT)
             setOnClickListener { kf.haptic(it); onTap() }
         }.also { bar.addView(it, LinearLayout.LayoutParams(kf.px(52f), ViewGroup.LayoutParams.MATCH_PARENT)) }
@@ -114,7 +114,7 @@ class KtavIme : InputMethodService() {
         icon("🎤") { voiceTyping() }
         middle = FrameLayout(this)
         bar.addView(middle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-        bar.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, kf.px(50f))
+        bar.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, kf.px(40f))
         return bar
     }
 
@@ -123,7 +123,7 @@ class KtavIme : InputMethodService() {
         if (!::middle.isInitialized) return
         middle.removeAllViews()
         if (lastCands.isNotEmpty()) { middle.addView(suggestionsView()); return }
-        clipChip()?.let { middle.addView(it, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, kf.px(38f), Gravity.CENTER)) }
+        clipChip()?.let { middle.addView(it, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, kf.px(32f), Gravity.CENTER)) }
     }
 
     private fun suggestionsView(): View {
@@ -222,11 +222,11 @@ class KtavIme : InputMethodService() {
         }
         pad = p
         top.addView(p, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { setMargins(kf.px(3f), kf.px(3f), kf.px(3f), kf.px(3f)) })
-        val side = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val side = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL }
         fun sideKey(label: String, fn: Boolean, repeat: Boolean = false, onTap: () -> Unit) {
             val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            kf.key(r, label, 1f, fn = fn, repeat = repeat, textSp = 17f, onTap = onTap)
-            side.addView(r, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            kf.key(r, label, 1f, fn = fn, repeat = repeat, textSp = 18f, radiusDp = 14f, onTap = onTap)
+            side.addView(r, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, kf.px(50f)).apply { topMargin = kf.px(3f) })
         }
         sideKey("⌫", true, repeat = true) { backspace() }
         sideKey("?", false) { commit("?") }
@@ -235,7 +235,7 @@ class KtavIme : InputMethodService() {
         top.addView(side, LinearLayout.LayoutParams(kf.px(54f), ViewGroup.LayoutParams.MATCH_PARENT))
         col.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, kf.px(padH)))
 
-        val bottom = kf.row(36f)
+        val bottom = kf.row(40f)
         kf.key(bottom, "⌨", 1.1f, fn = true, textSp = 16f) { showMode(prefs.letters) }
         kf.key(bottom, "!#1", 1.1f, fn = true, textSp = 13f) { showMode("sym") }
         kf.key(bottom, "🌐", 1.1f, fn = true, textSp = 14f, onLong = { picker() }) { toggleHwLang() }
