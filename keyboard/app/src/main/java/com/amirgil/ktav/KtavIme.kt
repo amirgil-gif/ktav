@@ -162,7 +162,14 @@ class KtavIme : InputMethodService() {
             val preview = text.replace('\n', ' ').let { if (it.length > 28) it.take(28) + "…" else it }
             this.text = "הדבק: $preview"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f); setTextColor(KeyColors.TEXT); maxLines = 1
-            setOnClickListener { kf.haptic(it); commit(text) }
+            setOnClickListener {
+                kf.haptic(it)
+                // ask the app to paste itself, so formatting (colour, size, bold) is kept; plain text as a fallback
+                val ic = currentInputConnection
+                val styled = clip.getItemAt(0).coerceToStyledText(this@KtavIme)
+                if (ic != null && !ic.performContextMenuAction(android.R.id.paste)) ic.commitText(styled, 1)
+                clearSuggestions()
+            }
         })
         chip.addView(TextView(this).apply {
             this.text = "  ✕"; setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f); setTextColor(KeyColors.HINT)
@@ -218,25 +225,25 @@ class KtavIme : InputMethodService() {
         val side = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         fun sideKey(label: String, fn: Boolean, repeat: Boolean = false, onTap: () -> Unit) {
             val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            kf.key(r, label, 1f, fn = fn, repeat = repeat, textSp = 24f, onTap = onTap)
+            kf.key(r, label, 1f, fn = fn, repeat = repeat, textSp = 17f, onTap = onTap)
             side.addView(r, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         }
         sideKey("⌫", true, repeat = true) { backspace() }
         sideKey("?", false) { commit("?") }
         sideKey(",", false) { commit(",") }
         sideKey(".", false) { commit(".") }
-        top.addView(side, LinearLayout.LayoutParams(kf.px(96f), ViewGroup.LayoutParams.MATCH_PARENT))
+        top.addView(side, LinearLayout.LayoutParams(kf.px(54f), ViewGroup.LayoutParams.MATCH_PARENT))
         col.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, kf.px(padH)))
 
-        val bottom = kf.row(58f)
-        kf.key(bottom, "⌨", 1.1f, fn = true, textSp = 24f) { showMode(prefs.letters) }
-        kf.key(bottom, "!#1", 1.1f, fn = true, textSp = 18f) { showMode("sym") }
-        kf.key(bottom, "🌐", 1.1f, fn = true, textSp = 20f, onLong = { picker() }) { switchKeyboard() }
-        kf.key(bottom, "עברית", 5f, textSp = 17f) { commit(" ") }
-        kf.key(bottom, if (prefs.padTall) "⤡" else "⤢", 1.1f, fn = true, textSp = 22f) {
+        val bottom = kf.row(36f)
+        kf.key(bottom, "⌨", 1.1f, fn = true, textSp = 16f) { showMode(prefs.letters) }
+        kf.key(bottom, "!#1", 1.1f, fn = true, textSp = 13f) { showMode("sym") }
+        kf.key(bottom, "🌐", 1.1f, fn = true, textSp = 14f, onLong = { picker() }) { toggleHwLang() }
+        kf.spaceKey(bottom, spaceLabel(prefs.hwLang), 5f, 13f, onSwipe = { toggleHwLang() }) { commit(" ") }
+        kf.key(bottom, if (prefs.padTall) "⤡" else "⤢", 1.1f, fn = true, textSp = 15f) {
             prefs.padTall = !prefs.padTall; showMode("hw")
         }
-        kf.key(bottom, "⏎", 1.1f, fn = true, textSp = 24f) { enter() }
+        kf.key(bottom, "⏎", 1.1f, fn = true, textSp = 16f) { enter() }
         col.addView(bottom)
         return col
     }
@@ -248,8 +255,9 @@ class KtavIme : InputMethodService() {
         val w = p.width.toFloat(); val h = p.height.toFloat()
         scope.launch {
             try {
-                if (!InkEngine.ready) toast("מכין את מודל העברית…")
-                val cands = InkEngine.recognize(strokes, before, w, h)
+                val lang = prefs.hwLang
+                if (!InkEngine.isReady(lang)) toast(if (lang == "en") "מכין את מודל האנגלית… (בפעם הראשונה דרוש אינטרנט)" else "מכין את מודל העברית…")
+                val cands = InkEngine.recognize(strokes, before, w, h, lang)
                 val top = cands.firstOrNull()?.text ?: return@launch
                 val ic2 = currentInputConnection ?: return@launch
                 val prev = ic2.getTextBeforeCursor(1, 0)?.toString() ?: ""
@@ -350,14 +358,29 @@ class KtavIme : InputMethodService() {
         kf.key(r5, "✍", 1.1f, fn = true, textSp = 22f) { showMode("hw") }
         if (m == "sym") kf.key(r5, if (prefs.letters == "en") "ABC" else "אבג", 1.1f, fn = true, textSp = 17f) { showMode(prefs.letters) }
         else kf.key(r5, "!#1", 1.1f, fn = true, textSp = 18f) { showMode("sym") }
-        kf.key(r5, if (m == "en" || (m == "sym" && prefs.letters == "en")) "English" else "עברית", 5f, textSp = 17f) { commit(" ") }
-        kf.key(r5, "🌐", 1.1f, fn = true, textSp = 20f, onLong = { picker() }) {
-            if (m == "sym") switchKeyboard() else showMode(if (m == "he") "en" else "he")
-        }
+        val lang = if (m == "sym") prefs.letters else m
+        kf.spaceKey(r5, spaceLabel(lang), 5f, 17f, onSwipe = { toggleTypingLang() }) { commit(" ") }
+        kf.key(r5, "🌐", 1.1f, fn = true, textSp = 20f, onLong = { picker() }) { toggleTypingLang() }
         kf.key(r5, "◀", 1.1f, fn = true, textSp = 18f, repeat = true) { sendKey(KeyEvent.KEYCODE_DPAD_LEFT) }
         kf.key(r5, "▶", 1.1f, fn = true, textSp = 18f, repeat = true) { sendKey(KeyEvent.KEYCODE_DPAD_RIGHT) }
         col.addView(r5)
         return col
+    }
+
+    private fun spaceLabel(lang: String) = if (lang == "en") "‹  English  ›" else "‹  עברית  ›"
+
+    /** handwriting: switch the recognition language */
+    private fun toggleHwLang() {
+        prefs.hwLang = if (prefs.hwLang == "he") "en" else "he"
+        showMode("hw")
+        val lang = prefs.hwLang
+        scope.launch { try { InkEngine.ensure(lang) } catch (e: Exception) { toast("הורדת המודל נכשלה: ${e.message}") } }
+    }
+
+    /** typing: switch between the Hebrew and English keyboards */
+    private fun toggleTypingLang() {
+        val cur = if (mode == "sym") prefs.letters else mode
+        showMode(if (cur == "he") "en" else "he")
     }
 
     private fun letterKey(row: LinearLayout, c: String) {

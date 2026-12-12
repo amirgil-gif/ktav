@@ -24,6 +24,11 @@ class Prefs(context: Context) {
         get() = sp.getString("mode", "hw") ?: "hw"
         set(v) = sp.edit().putString("mode", v).apply()
 
+    /** handwriting recognition language: "he" or "en" */
+    var hwLang: String
+        get() = sp.getString("hwLang", "he") ?: "he"
+        set(v) = sp.edit().putString("hwLang", v).apply()
+
     /** last typing language, so ⌨ returns to it: "he" or "en" */
     var letters: String
         get() = sp.getString("letters", "he") ?: "he"

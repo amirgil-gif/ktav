@@ -109,6 +109,27 @@ class KeyFactory(private val context: Context, private val prefs: Prefs) {
         return k
     }
 
+    /** Space bar: tap = [onTap]; swipe left or right = [onSwipe] (switch language). */
+    @SuppressLint("ClickableViewAccessibility")
+    fun spaceKey(row: LinearLayout, label: String, weight: Float, textSp: Float, onSwipe: () -> Unit, onTap: () -> Unit): KeyView {
+        val k = KeyView(context, label, null, false, textSp)
+        row.addView(k, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, weight).apply { setMargins(gap, gap, gap, gap) })
+        var downX = 0f
+        val swipePx = 36f * d
+        k.setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { downX = e.x; v.isPressed = true }
+                MotionEvent.ACTION_UP -> {
+                    v.isPressed = false; haptic(v)
+                    if (kotlin.math.abs(e.x - downX) > swipePx) onSwipe() else onTap()
+                }
+                MotionEvent.ACTION_CANCEL -> v.isPressed = false
+            }
+            true
+        }
+        return k
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     fun wire(v: View, repeat: Boolean, onLong: (() -> Unit)?, onTap: () -> Unit) {
         if (repeat) {
