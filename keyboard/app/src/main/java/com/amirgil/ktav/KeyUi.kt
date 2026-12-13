@@ -52,6 +52,7 @@ class KeyView(
         elevation = 1f * d
         main.text = label
         main.setTextColor(KeyColors.TEXT)
+        if (label == "↵" || label == "⌫") { main.typeface = android.graphics.Typeface.DEFAULT_BOLD; main.setTextColor(android.graphics.Color.BLACK) }
         main.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp)
         main.gravity = Gravity.CENTER
         main.includeFontPadding = false

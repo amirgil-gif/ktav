@@ -235,7 +235,7 @@ class KtavIme : InputMethodService() {
         top.addView(side, LinearLayout.LayoutParams(kf.px(54f), ViewGroup.LayoutParams.MATCH_PARENT))
         col.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, kf.px(padH)))
 
-        val bottom = kf.row(40f)
+        val bottom = kf.row(44f)
         kf.key(bottom, "⌨", 1.1f, fn = true, textSp = 16f) { showMode(prefs.letters) }
         kf.key(bottom, "!#1", 1.1f, fn = true, textSp = 13f) { showMode("sym") }
         kf.key(bottom, "🌐", 1.1f, fn = true, textSp = 14f, onLong = { picker() }) { toggleHwLang() }
@@ -243,7 +243,7 @@ class KtavIme : InputMethodService() {
         kf.key(bottom, if (prefs.padTall) "⤡" else "⤢", 1.1f, fn = true, textSp = 15f) {
             prefs.padTall = !prefs.padTall; showMode("hw")
         }
-        kf.key(bottom, "⏎", 1.1f, fn = true, textSp = 16f) { enter() }
+        kf.key(bottom, "↵", 1.1f, fn = true, textSp = 21f) { enter() }
         col.addView(bottom)
         return col
     }
@@ -311,7 +311,7 @@ class KtavIme : InputMethodService() {
                 col.addView(r2)
                 val r3 = kf.row(h); kf.spacer(r3, 0.25f)
                 for (c in "שדגכעיחלךף") letterKey(r3, c.toString())
-                kf.key(r3, "⏎", 1.6f, fn = true, textSp = 24f) { enter() }
+                kf.key(r3, "↵", 1.6f, fn = true, textSp = 24f) { enter() }
                 col.addView(r3)
                 val r4 = kf.row(h)
                 shiftKey = kf.key(r4, "⇧", 1.5f, fn = true, textSp = 24f) { toggleShift() }
@@ -328,7 +328,7 @@ class KtavIme : InputMethodService() {
                 val r3 = kf.row(h); kf.spacer(r3, 0.8f)
                 for (c in "asdfghjkl") letterKey(r3, c.toString())
                 kf.key(r3, "'", 1f, hint = "\"", onLong = { typeChar("\"") }) { typeChar("'") }
-                kf.key(r3, "⏎", 1.6f, fn = true, textSp = 24f) { enter() }
+                kf.key(r3, "↵", 1.6f, fn = true, textSp = 24f) { enter() }
                 col.addView(r3)
                 val r4 = kf.row(h)
                 shiftKey = kf.key(r4, "⇧", 1.5f, fn = true, textSp = 24f) { toggleShift() }
@@ -345,7 +345,7 @@ class KtavIme : InputMethodService() {
                 col.addView(r2)
                 val r3 = kf.row(h); kf.spacer(r3, 0.25f)
                 for (c in listOf("!", "@", "#", "$", "%", "^", "&", "*", "(", ")")) kf.key(r3, c, 1f) { typeChar(c) }
-                kf.key(r3, "⏎", 1.6f, fn = true, textSp = 24f) { enter() }
+                kf.key(r3, "↵", 1.6f, fn = true, textSp = 24f) { enter() }
                 col.addView(r3)
                 val r4 = kf.row(h)
                 for (c in listOf("₪", "€", "-", "'", "\"", ":", ";", ",", "?", ".", "…")) kf.key(r4, c, 1f) { typeChar(c) }
