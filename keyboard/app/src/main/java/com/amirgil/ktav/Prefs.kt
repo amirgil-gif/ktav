@@ -29,6 +29,11 @@ class Prefs(context: Context) {
         get() = sp.getString("hwLang", "he") ?: "he"
         set(v) = sp.edit().putString("hwLang", v).apply()
 
+    /** font size for the date header (as a number; unit is decided by the insert method) */
+    var dateSize: Int
+        get() = sp.getInt("dateSize", 12)
+        set(v) = sp.edit().putInt("dateSize", v).apply()
+
     /** last typing language, so ⌨ returns to it: "he" or "en" */
     var letters: String
         get() = sp.getString("letters", "he") ?: "he"

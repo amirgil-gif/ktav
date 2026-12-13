@@ -1,5 +1,6 @@
 package com.amirgil.ktav
 
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -10,6 +11,16 @@ import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.SystemClock
 import android.text.InputType
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.AbsoluteSizeSpan
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
+import android.os.Handler
+import android.os.Looper
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -107,11 +118,14 @@ class KtavIme : InputMethodService() {
         }
         fun icon(s: String, onTap: () -> Unit) = TextView(this).apply {
             text = s; setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f); gravity = Gravity.CENTER
+            setPadding(kf.px(8f), 0, kf.px(8f), 0)
             setTextColor(KeyColors.TEXT)
             setOnClickListener { kf.haptic(it); onTap() }
-        }.also { bar.addView(it, LinearLayout.LayoutParams(kf.px(52f), ViewGroup.LayoutParams.MATCH_PARENT)) }
+        }.also { bar.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT).apply { marginEnd = kf.px(10f) }) }
         icon("⚙") { openSettings() }
         icon("🎤") { voiceTyping() }
+        icon("📅א") { insertDateSpans() }
+        icon("📅ב") { insertDateHtml() }
         middle = FrameLayout(this)
         bar.addView(middle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         bar.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, kf.px(40f))
@@ -177,6 +191,54 @@ class KtavIme : InputMethodService() {
             setOnClickListener { prefs.dismissedClip = stamp; refreshTopBar() }
         })
         return chip
+    }
+
+    // ------------------------------------------------------------------ date header
+
+    private val dateBlue = Color.rgb(29, 78, 216)
+    private fun today() = SimpleDateFormat("dd.MM.yyyy", Locale.US).format(Date())
+
+    /** Method A: send the text with its formatting attached (spans). */
+    private fun insertDateSpans() {
+        val ic = currentInputConnection ?: return
+        val size = prefs.dateSize
+        val sb = SpannableStringBuilder()
+        val d = today()
+        sb.append(d)
+        sb.setSpan(ForegroundColorSpan(dateBlue), 0, d.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        sb.setSpan(StyleSpan(Typeface.BOLD), 0, d.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        sb.setSpan(AbsoluteSizeSpan(size, true), 0, d.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val start = sb.length
+        sb.append("\n\n")
+        sb.setSpan(ForegroundColorSpan(Color.BLACK), start, sb.length, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
+        sb.setSpan(AbsoluteSizeSpan(size, true), start, sb.length, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
+        ic.commitText(sb, 1)
+        clearSuggestions()
+    }
+
+    /**
+     * Method B: put formatted (HTML) text on the clipboard, ask the app to paste it,
+     * then put back whatever was on the clipboard before.
+     */
+    private fun insertDateHtml() {
+        val ic = currentInputConnection ?: return
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val previous = try { cm.primaryClip } catch (_: Exception) { null }
+        val d = today(); val size = prefs.dateSize
+        val html = "<p dir=\"rtl\"><span style=\"color:#1D4ED8;font-size:${size}pt\"><b>$d</b></span></p>" +
+            "<p dir=\"rtl\"><span style=\"font-size:${size}pt\"><br></span></p>" +
+            "<p dir=\"rtl\"><span style=\"color:#000000;font-size:${size}pt\">\u200B</span></p>"
+        cm.setPrimaryClip(ClipData.newHtmlText("ktav-date", "$d\n\n", html))
+        if (!ic.performContextMenuAction(android.R.id.paste)) ic.commitText("$d\n\n", 1)
+        Handler(Looper.getMainLooper()).postDelayed({
+            try {
+                if (previous != null) cm.setPrimaryClip(previous) else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) cm.clearPrimaryClip()
+                // do not offer the restored item as a fresh "paste" chip
+                prefs.dismissedClip = cm.primaryClip?.description?.timestamp ?: 0L
+            } catch (_: Exception) { }
+            refreshTopBar()
+        }, 900)
+        clearSuggestions()
     }
 
     private fun openSettings() {
@@ -261,7 +323,8 @@ class KtavIme : InputMethodService() {
                 val top = cands.firstOrNull()?.text ?: return@launch
                 val ic2 = currentInputConnection ?: return@launch
                 val prev = ic2.getTextBeforeCursor(1, 0)?.toString() ?: ""
-                val text = if (prev.isNotEmpty() && !prev.last().isWhitespace()) " $top" else top
+                val hasSelection = !ic2.getSelectedText(0).isNullOrEmpty()
+                val text = if (!hasSelection && prev.isNotEmpty() && !prev.last().isWhitespace()) " $top" else top
                 ic2.commitText(text, 1)
                 lastInserted = text; lastCands = cands
                 refreshTopBar()

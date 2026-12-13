@@ -62,6 +62,15 @@ class MainActivity : AppCompatActivity() {
                 setOnClickListener { prefs.idleMs = ms }
             })
         })
+        text("גודל הטקסט של התאריך (כפתורי 📅):")
+        col.addView(android.widget.EditText(this).apply {
+            setText(prefs.dateSize.toString()); inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) { s?.toString()?.toIntOrNull()?.let { if (it in 6..60) prefs.dateSize = it } }
+            })
+        })
         text("מעבדה: מריצה את המשפטים שכתבת בדף האיסוף דרך המנוע, ומודדת דיוק.")
         button("פתח מעבדה") { startActivity(Intent(this, LabActivity::class.java)) }
 
