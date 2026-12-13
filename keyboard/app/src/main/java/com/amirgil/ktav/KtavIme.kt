@@ -136,8 +136,7 @@ class KtavIme : InputMethodService() {
         }.also { bar.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT).apply { marginEnd = kf.px(10f) }) }
         icon("⚙") { openSettings() }
         icon("🎤") { voiceTyping() }
-        icon("📅א") { insertDateSpans() }
-        icon("📅ב") { insertDateHtml() }
+        icon("📅") { insertDateHtml() }
         middle = FrameLayout(this)
         bar.addView(middle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         bar.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, kf.px(40f))
@@ -239,11 +238,11 @@ class KtavIme : InputMethodService() {
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         val previous = try { cm.primaryClip } catch (_: Exception) { null }
         val d = today(); val size = prefs.dateSize
-        val html = "<p dir=\"rtl\"><span style=\"color:#1D4ED8;font-size:${size}pt\"><b>$d</b></span></p>" +
-            "<p dir=\"rtl\"><span style=\"font-size:${size}pt\"><br></span></p>" +
+        // colour given twice (old <font color> and CSS) because apps read different forms
+        val html = "<p dir=\"rtl\"><font color=\"#1D4ED8\"><span style=\"color:#1D4ED8;font-size:${size}pt\"><b>$d</b></span></font></p>" +
             "<p dir=\"rtl\"><span style=\"color:#000000;font-size:${size}pt\">\u200B</span></p>"
-        cm.setPrimaryClip(ClipData.newHtmlText("ktav-date", "$d\n\n", html))
-        if (!ic.performContextMenuAction(android.R.id.paste)) ic.commitText("$d\n\n", 1)
+        cm.setPrimaryClip(ClipData.newHtmlText("ktav-date", "$d\n", html))
+        if (!ic.performContextMenuAction(android.R.id.paste)) ic.commitText("$d\n", 1)
         Handler(Looper.getMainLooper()).postDelayed({
             try {
                 if (previous != null) cm.setPrimaryClip(previous) else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) cm.clearPrimaryClip()
