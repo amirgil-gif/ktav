@@ -1,0 +1,2 @@
+Hebrew word list (most frequent first) derived from the wordfreq project
+(https://github.com/rspeer/wordfreq), data licensed CC BY-SA 4.0.

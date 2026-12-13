@@ -71,6 +71,24 @@ class MainActivity : AppCompatActivity() {
                 override fun afterTextChanged(s: android.text.Editable?) { s?.toString()?.toIntOrNull()?.let { if (it in 6..60) prefs.dateSize = it } }
             })
         })
+        text("תיקונים", 20f)
+        text("כל מילה שתיקנת (בהקשה על מילה או בבחירת הצעה) נשמרת במכשיר כדוגמה ללמידה. שום דבר לא נשלח בלי שתייצא.")
+        val corrInfo = text("")
+        fun refreshCorr() { corrInfo.text = "נשמרו ${CorrectionLog.count(this)} תיקונים" }
+        refreshCorr()
+        button("שתף קובץ תיקונים") {
+            val f = CorrectionLog.exportCopy(this)
+            if (f == null) { corrInfo.text = "עוד אין תיקונים"; return@button }
+            val uri = androidx.core.content.FileProvider.getUriForFile(this, "com.amirgil.ktav.files", f)
+            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }, "שתף תיקונים"))
+        }
+        var clearArmed = 0L
+        button("מחק תיקונים") {
+            if (System.currentTimeMillis() - clearArmed > 3000) { clearArmed = System.currentTimeMillis(); corrInfo.text = "לחץ שוב כדי למחוק"; return@button }
+            CorrectionLog.clear(this); refreshCorr()
+        }
         text("מעבדה: מריצה את המשפטים שכתבת בדף האיסוף דרך המנוע, ומודדת דיוק.")
         button("פתח מעבדה") { startActivity(Intent(this, LabActivity::class.java)) }
 

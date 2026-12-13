@@ -64,6 +64,17 @@ class KtavIme : InputMethodService() {
     private var lastInserted: String? = null           // text the last recognition inserted
     private var lastCands: List<Cand> = emptyList()
 
+    /** one recognition: what was inserted, the other candidates, and the ink */
+    private data class Rec(val text: String, val cands: List<String>, val ink: List<List<P>>, val lang: String)
+    private val history = ArrayDeque<Rec>()
+
+    /** suggestions for the word the cursor is in (tap-a-word correction) */
+    private var wordSugs: List<String> = emptyList()
+    private var wordSrc: List<String> = emptyList()      // "alt" (from the recognition) or "dict" per suggestion
+    private var wordAt: Triple<String, Int, Int>? = null // word, letters before cursor, letters after cursor
+    private var wordRec: Pair<Rec, Int>? = null          // recognition the word came from, and its index there
+    private var ignoreSelUntil = 0L
+
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener { refreshTopBar() }
 
     override fun onCreate() {
@@ -71,6 +82,7 @@ class KtavIme : InputMethodService() {
         prefs = Prefs(this)
         kf = KeyFactory(this, prefs)
         scope.launch { try { InkEngine.ensure() } catch (_: Exception) { } }
+        scope.launch { try { Spell.load(this@KtavIme) } catch (_: Exception) { } }
         (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).addPrimaryClipChangedListener(clipListener)
     }
 
@@ -132,27 +144,29 @@ class KtavIme : InputMethodService() {
         return bar
     }
 
-    /** middle of the top bar: suggestions if we have them, else a paste chip for a recent copy */
+    /** middle of the top bar: recognition alternatives, else tap-a-word suggestions, else a paste chip */
     private fun refreshTopBar() {
         if (!::middle.isInitialized) return
         middle.removeAllViews()
-        if (lastCands.isNotEmpty()) { middle.addView(suggestionsView()); return }
+        if (lastCands.isNotEmpty()) { middle.addView(suggestionsView(lastCands.map { it.text }) { pickSuggestion(it) }); return }
+        if (wordSugs.isNotEmpty()) { middle.addView(suggestionsView(wordSugs) { replaceWord(it) }); return }
         clipChip()?.let { middle.addView(it, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, kf.px(32f), Gravity.CENTER)) }
     }
 
-    private fun suggestionsView(): View {
+    private fun suggestionsView(items: List<String>, onPick: (Int) -> Unit): View {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
-        for (i in 0 until minOf(3, lastCands.size)) {
+        val n = minOf(4, items.size)
+        for (i in 0 until n) {
             val tv = TextView(this).apply {
-                text = lastCands[i].text
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f); gravity = Gravity.CENTER
+                text = items[i]
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f); gravity = Gravity.CENTER
                 setTextColor(KeyColors.TEXT); maxLines = 1; ellipsize = TextUtils.TruncateAt.END
                 if (i == 0) typeface = Typeface.DEFAULT_BOLD
-                setOnClickListener { kf.haptic(it); pickSuggestion(i) }
+                setOnClickListener { kf.haptic(it); onPick(i) }
             }
             row.addView(tv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-            if (i < minOf(3, lastCands.size) - 1) row.addView(View(this).apply { setBackgroundColor(Color.rgb(200, 200, 205)) },
-                LinearLayout.LayoutParams(kf.px(1f), kf.px(24f)).apply { gravity = Gravity.CENTER_VERTICAL })
+            if (i < n - 1) row.addView(View(this).apply { setBackgroundColor(Color.rgb(200, 200, 205)) },
+                LinearLayout.LayoutParams(kf.px(1f), kf.px(22f)).apply { gravity = Gravity.CENTER_VERTICAL })
         }
         return row
     }
@@ -260,6 +274,74 @@ class KtavIme : InputMethodService() {
         Toast.makeText(this, "לא נמצאה הקלדה קולית פעילה", Toast.LENGTH_SHORT).show()
     }
 
+    // ------------------------------------------------------------------ tap-a-word corrections
+
+    override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, candStart: Int, candEnd: Int) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candStart, candEnd)
+        if (SystemClock.uptimeMillis() < ignoreSelUntil) return
+        val ic = currentInputConnection ?: return
+        if (newSelStart != newSelEnd) { setWordSugs(emptyList(), emptyList(), null, null); return }
+        val before = ic.getTextBeforeCursor(40, 0)?.toString() ?: ""
+        val after = ic.getTextAfterCursor(40, 0)?.toString() ?: ""
+        // the cursor is still right after what we just inserted: keep the recognition alternatives
+        val li = lastInserted
+        if (li != null && before.endsWith(li) && (after.isEmpty() || !after[0].isLetterOrDigit())) return
+        if (lastCands.isNotEmpty()) { lastCands = emptyList(); lastInserted = null }
+        val pre = before.takeLastWhile { it.isLetterOrDigit() }
+        val post = after.takeWhile { it.isLetterOrDigit() }
+        val w = pre + post
+        if (w.length < 2) { setWordSugs(emptyList(), emptyList(), null, null); return }
+        val sugs = mutableListOf<String>(); val src = mutableListOf<String>()
+        // 1) what else the recogniser thought this word could be
+        var found: Pair<Rec, Int>? = null
+        for (r in history.reversed()) {
+            val toks = r.text.split(' ')
+            val k = toks.indexOf(w)
+            if (k < 0) continue
+            found = r to k
+            for (c in r.cands) {
+                val ct = c.split(' ')
+                if (ct.size == toks.size && ct[k] != w && ct[k] !in sugs) { sugs.add(ct[k]); src.add("alt") }
+            }
+            break
+        }
+        // 2) similar common words
+        for (d in Spell.suggest(w, 6)) if (d !in sugs && sugs.size < 4) { sugs.add(d); src.add("dict") }
+        setWordSugs(sugs.take(4), src.take(4), Triple(w, pre.length, post.length), found)
+    }
+
+    private fun setWordSugs(s: List<String>, src: List<String>, at: Triple<String, Int, Int>?, rec: Pair<Rec, Int>?) {
+        val changed = s != wordSugs
+        wordSugs = s; wordSrc = src; wordAt = at; wordRec = rec
+        if (changed) refreshTopBar()
+    }
+
+    private fun replaceWord(i: Int) {
+        val nw = wordSugs.getOrNull(i) ?: return
+        val (w, nBefore, nAfter) = wordAt ?: return
+        val ic = currentInputConnection ?: return
+        val before = ic.getTextBeforeCursor(nBefore, 0)?.toString() ?: ""
+        val after = ic.getTextAfterCursor(nAfter, 0)?.toString() ?: ""
+        if (before + after != w) return   // text changed meanwhile
+        ignoreSelUntil = SystemClock.uptimeMillis() + 400
+        ic.beginBatchEdit(); ic.deleteSurroundingText(nBefore, nAfter); ic.commitText(nw, 1); ic.endBatchEdit()
+        val rec = wordRec
+        val single = rec != null && rec.first.text.split(' ').size == 1
+        CorrectionLog.add(
+            this, w, nw, wordSrc.getOrElse(i) { "dict" },
+            ink = rec?.first?.ink, recText = rec?.first?.text, recIndex = rec?.second,
+            lang = rec?.first?.lang ?: "he"
+        )
+        if (rec != null) {
+            // keep the history in step with the text, so a second tap on the word works
+            val toks = rec.first.text.split(' ').toMutableList(); toks[rec.second] = nw
+            val idx = history.indexOf(rec.first)
+            if (idx >= 0) history[idx] = rec.first.copy(text = toks.joinToString(" "))
+        }
+        if (!single) { /* multi-word recognition: ink is the whole phrase; recIndex says which word */ }
+        setWordSugs(emptyList(), emptyList(), null, null)
+    }
+
     // ------------------------------------------------------------------ modes
 
     private fun showMode(m: String, remember: Boolean = true) {
@@ -325,8 +407,12 @@ class KtavIme : InputMethodService() {
                 val prev = ic2.getTextBeforeCursor(1, 0)?.toString() ?: ""
                 val hasSelection = !ic2.getSelectedText(0).isNullOrEmpty()
                 val text = if (!hasSelection && prev.isNotEmpty() && !prev.last().isWhitespace()) " $top" else top
+                ignoreSelUntil = SystemClock.uptimeMillis() + 400
                 ic2.commitText(text, 1)
                 lastInserted = text; lastCands = cands
+                history.addLast(Rec(top, cands.map { it.text }, strokes, lang))
+                while (history.size > 150) history.removeFirst()
+                wordSugs = emptyList()
                 refreshTopBar()
             } catch (e: Exception) {
                 toast("שגיאה בזיהוי: ${e.message}")
@@ -341,7 +427,13 @@ class KtavIme : InputMethodService() {
         val before = ic.getTextBeforeCursor(old.length, 0)?.toString()
         if (before != old) return   // the text changed since; do not touch it
         val text = (if (old.startsWith(" ")) " " else "") + c.text
+        ignoreSelUntil = SystemClock.uptimeMillis() + 400
         ic.beginBatchEdit(); ic.deleteSurroundingText(old.length, 0); ic.commitText(text, 1); ic.endBatchEdit()
+        val rec = history.lastOrNull()
+        if (rec != null && c.text != old.trim()) {
+            CorrectionLog.add(this, old.trim(), c.text, "strip", rec.ink, rec.text, null, rec.lang)
+            history.removeLast(); history.addLast(rec.copy(text = c.text))
+        }
         lastInserted = text
         // move the chosen candidate to the front so the strip shows what is in the text
         lastCands = listOf(c) + lastCands.filterIndexed { k, _ -> k != i }
