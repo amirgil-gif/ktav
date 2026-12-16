@@ -114,6 +114,9 @@ class LabActivity : AppCompatActivity() {
             try {
                 status.text = "מכין את מודל העברית…"
                 InkEngine.ensure()
+                try { InkEngine.ensure("en") } catch (_: Exception) { }
+                Spell.load(this@LabActivity)
+                var em = 0; var wcm = 0                                // with English detection (mixed)
                 val outLines = JSONArray()
                 var e = 0; var n = 0; var wc = 0; var wt = 0          // all lines
                 var eh = 0; var nh = 0; var wch = 0; var wth = 0      // Hebrew-only lines
@@ -123,12 +126,14 @@ class LabActivity : AppCompatActivity() {
                     val rows = TextUtil.splitRows(line.strokes)
                     val rowsJson = JSONArray()
                     val hypParts = mutableListOf<String>()
+                    val mixParts = mutableListOf<String>()
                     var bestOneRow: String? = null
                     for (row in rows) {
                         val rs = row.map { line.strokes[it] }
                         val cands = InkEngine.recognize(rs, hypParts.joinToString(" "), line.padW, line.padH)
                         val top = cands.firstOrNull()?.text ?: ""
                         hypParts.add(top)
+                        mixParts.add(Mixed.recognize(rs, mixParts.joinToString(" "), line.padW, line.padH).text)
                         if (rows.size == 1) {
                             val ref = TextUtil.lettersOf(line.text)
                             bestOneRow = cands.minByOrNull { TextUtil.edit(TextUtil.lettersOf(it.text), ref) }?.text
@@ -147,13 +152,17 @@ class LabActivity : AppCompatActivity() {
                     val refW = line.text.split(Regex("\\s+")).map { TextUtil.stripPunct(it) }.filter { it.isNotEmpty() }
                     val good = refW.count { it in hypW }
                     e += ed; n += ref.length; wc += good; wt += refW.size
+                    val mix = mixParts.joinToString(" ")
+                    em += TextUtil.edit(TextUtil.lettersOf(mix), ref)
+                    val mixW = mix.split(Regex("\\s+")).map { TextUtil.stripPunct(it) }.toSet()
+                    wcm += refW.count { it in mixW }
                     if (TextUtil.isHebrewOnlyLine(line.text)) { eh += ed; nh += ref.length; wch += good; wth += refW.size }
                     if (rows.size == 1 && bestOneRow != null) {
                         e1 += ed; n1 += ref.length; eo += TextUtil.edit(TextUtil.lettersOf(bestOneRow), ref)
                     }
                     outLines.put(JSONObject().apply {
                         put("id", line.id); put("text", line.text); put("input", line.input)
-                        put("hyp", hyp); put("rows", rowsJson)
+                        put("hyp", hyp); put("hypMixed", mix); put("rows", rowsJson)
                     })
                 }
                 fun pct(a: Int, b: Int) = if (b == 0) "—" else String.format(Locale.US, "%.1f%%", 100.0 * a / b)
@@ -161,6 +170,7 @@ class LabActivity : AppCompatActivity() {
                     appendLine("ML Kit לבד (בלי המודל האישי):")
                     appendLine("• כל המשפטים: אותיות ${pct(n - e, n)} · מילים ${pct(wc, wt)}")
                     appendLine("• משפטים בעברית בלבד: אותיות ${pct(nh - eh, nh)} · מילים ${pct(wch, wth)}")
+                    appendLine("• עם זיהוי אנגלית בתוך עברית: אותיות ${pct(n - em, n)} · מילים ${pct(wcm, wt)}")
                     appendLine("• משפטים בשורה אחת: ההצעה הראשונה ${pct(n1 - e1, n1)} · הטובה מבין ההצעות ${pct(n1 - eo, n1)}")
                     appendLine()
                     appendLine("(מילה נחשבת נכונה גם אם פיסוק לידה לא זוהה)")

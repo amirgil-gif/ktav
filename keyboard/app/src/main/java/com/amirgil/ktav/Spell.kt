@@ -16,6 +16,11 @@ object Spell {
 
     @Volatile
     private var rank: HashMap<String, Int>? = null
+    @Volatile
+    private var english: HashSet<String>? = null
+
+    fun isKnown(w: String): Boolean = rank?.containsKey(w) == true
+    fun isEnglishWord(w: String): Boolean = english?.contains(w.lowercase()) == true
 
     suspend fun load(ctx: Context) {
         if (rank != null) return
@@ -26,6 +31,9 @@ object Spell {
                 seq.forEach { w -> if (w.isNotBlank() && !m.containsKey(w)) m[w] = i++ }
             }
             rank = m
+            val e = HashSet<String>(70_000)
+            ctx.assets.open("en_words.txt").bufferedReader(Charsets.UTF_8).useLines { seq -> seq.forEach { if (it.isNotBlank()) e.add(it) } }
+            english = e
         }
     }
 

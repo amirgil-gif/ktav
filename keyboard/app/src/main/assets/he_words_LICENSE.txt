@@ -1,2 +1,2 @@
-Hebrew word list (most frequent first) derived from the wordfreq project
+Hebrew and English word lists (he_words.txt, en_words.txt) (most frequent first) derived from the wordfreq project
 (https://github.com/rspeer/wordfreq), data licensed CC BY-SA 4.0.

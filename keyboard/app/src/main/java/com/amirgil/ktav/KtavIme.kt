@@ -83,6 +83,7 @@ class KtavIme : InputMethodService() {
         kf = KeyFactory(this, prefs)
         scope.launch { try { InkEngine.ensure() } catch (_: Exception) { } }
         scope.launch { try { Spell.load(this@KtavIme) } catch (_: Exception) { } }
+        scope.launch { try { InkEngine.ensure("en") } catch (_: Exception) { } }   // English model for mixed writing (downloads once)
         (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).addPrimaryClipChangedListener(clipListener)
     }
 
@@ -400,7 +401,12 @@ class KtavIme : InputMethodService() {
             try {
                 val lang = prefs.hwLang
                 if (!InkEngine.isReady(lang)) toast(if (lang == "en") "מכין את מודל האנגלית… (בפעם הראשונה דרוש אינטרנט)" else "מכין את מודל העברית…")
-                val cands = InkEngine.recognize(strokes, before, w, h, lang)
+                val cands: List<Cand>
+                if (lang == "he") {
+                    cands = Mixed.recognize(strokes, before, w, h).cands
+                } else {
+                    cands = InkEngine.recognize(strokes, before, w, h, lang)
+                }
                 val top = cands.firstOrNull()?.text ?: return@launch
                 val ic2 = currentInputConnection ?: return@launch
                 val prev = ic2.getTextBeforeCursor(1, 0)?.toString() ?: ""
@@ -413,6 +419,15 @@ class KtavIme : InputMethodService() {
                 while (history.size > 150) history.removeFirst()
                 wordSugs = emptyList()
                 refreshTopBar()
+                if (lang == "he" && InkEngine.isReady("en") && cands.none { c -> c.text.any { it in 'A'..'Z' || it in 'a'..'z' } }) {
+                    val en = try { InkEngine.recognize(strokes, "", w, h, "en").firstOrNull() } catch (_: Exception) { null }
+                    if (en != null && en.text.any { it in 'A'..'Z' || it in 'a'..'z' } && lastInserted == text) {
+                        lastCands = (lastCands.take(3) + en).distinctBy { it.text }
+                        val rec = history.lastOrNull()
+                        if (rec != null) { history.removeLast(); history.addLast(rec.copy(cands = rec.cands + en.text)) }
+                        refreshTopBar()
+                    }
+                }
             } catch (e: Exception) {
                 toast("שגיאה בזיהוי: ${e.message}")
             }
