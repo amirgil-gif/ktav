@@ -156,3 +156,60 @@ class KeyFactory(private val context: Context, private val prefs: Prefs) {
         }
     }
 }
+
+/**
+ * Enter key in a gentle L shape: the bottom part sits in the bottom row, the right part
+ * rises a little ([stepPx]) under the right-hand column ([topWidthPx] wide).
+ */
+@SuppressLint("ViewConstructor")
+class EnterKeyView(context: Context, private val stepPx: Int, private val topWidthPx: Int) : View(context) {
+    private val d = resources.displayMetrics.density
+    private val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    private val glyph = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.BLACK; textAlign = android.graphics.Paint.Align.CENTER
+        typeface = android.graphics.Typeface.DEFAULT_BOLD; textSize = 22f * resources.displayMetrics.scaledDensity
+    }
+    private val path = android.graphics.Path()
+
+    init { isClickable = true; isHapticFeedbackEnabled = false; elevation = 1f * d }
+
+    override fun drawableStateChanged() { super.drawableStateChanged(); invalidate() }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        val m = 3f * d                     // same gap as the other keys
+        val r = 9f * d                     // outer corner radius, like the other keys
+        val rs = 6f * d                    // smaller radius on the step
+        val ri = 4f * d                    // inner (concave) corner
+        val left = m; val right = w - m; val top = m; val bottom = h - m
+        val mid = stepPx + m               // top edge of the wide bottom part
+        val tx = (w - topWidthPx + m).coerceAtLeast(left + r)   // left edge of the raised part
+        path.reset()
+        path.moveTo(tx + rs, top)
+        path.lineTo(right - r, top); path.quadTo(right, top, right, top + r)
+        path.lineTo(right, bottom - r); path.quadTo(right, bottom, right - r, bottom)
+        path.lineTo(left + r, bottom); path.quadTo(left, bottom, left, bottom - r)
+        path.lineTo(left, mid + rs); path.quadTo(left, mid, left + rs, mid)
+        path.lineTo(tx - ri, mid); path.quadTo(tx, mid, tx, mid - ri)
+        path.lineTo(tx, top + rs); path.quadTo(tx, top, tx + rs, top)
+        path.close()
+    }
+
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        super.onDraw(canvas)
+        fill.color = if (isPressed) KeyColors.FN_PRESSED else KeyColors.FN
+        canvas.drawPath(path, fill)
+        val cy = (stepPx + height) / 2f - (glyph.descent() + glyph.ascent()) / 2f
+        canvas.drawText("↵", width / 2f, cy, glyph)
+    }
+
+    /** only the L shape is the key; taps in the empty corner fall through */
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+        if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+            val inStep = e.y < stepPx
+            if (inStep && e.x < width - topWidthPx) return false
+        }
+        return super.onTouchEvent(e)
+    }
+}

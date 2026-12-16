@@ -387,7 +387,12 @@ class KtavIme : InputMethodService() {
         kf.key(bottom, if (prefs.padTall) "⤡" else "⤢", 1.1f, fn = true, textSp = 15f) {
             prefs.padTall = !prefs.padTall; showMode("hw")
         }
-        kf.key(bottom, "↵", 1.1f, fn = true, textSp = 21f) { enter() }
+        // L-shaped enter: wider than a key, rising a little under the right column
+        val step = kf.px(12f)
+        val ent = EnterKeyView(this, step, kf.px(54f))
+        kf.wire(ent, false, null) { enter() }
+        bottom.clipChildren = false; col.clipChildren = false
+        bottom.addView(ent, LinearLayout.LayoutParams(0, kf.px(44f) + step, 1.5f).apply { topMargin = -step })
         col.addView(bottom)
         return col
     }
