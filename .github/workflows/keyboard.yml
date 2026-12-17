@@ -35,8 +35,10 @@ jobs:
           done
           exit 1
 
-      - name: Rename APK
-        run: cp keyboard/app/build/outputs/apk/debug/app-debug.apk ktav-keyboard.apk
+      - name: Rename APK and write version file
+        run: |
+          cp keyboard/app/build/outputs/apk/debug/app-debug.apk ktav-keyboard.apk
+          echo "${{ github.run_number }} $(stat -c %s ktav-keyboard.apk)" > version.txt
 
       - uses: actions/upload-artifact@v4
         with:
@@ -51,4 +53,6 @@ jobs:
           body: "Build ${{ github.run_number }} from ${{ github.sha }}. Download ktav-keyboard.apk and install it on the tablet."
           prerelease: true
           make_latest: false
-          files: ktav-keyboard.apk
+          files: |
+            ktav-keyboard.apk
+            version.txt

@@ -136,6 +136,7 @@ class KtavIme : InputMethodService() {
             setOnClickListener { kf.haptic(it); onTap() }
         }.also { bar.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT).apply { marginEnd = kf.px(10f) }) }
         icon("⚙") { openSettings() }
+        icon("⟳") { startActivity(Intent(this, UpdateActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         icon("🎤") { voiceTyping() }
         icon("📅") { insertDateHtml() }
         middle = FrameLayout(this)
